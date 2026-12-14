@@ -1,0 +1,37 @@
+{
+  "name": "aidmp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI Development Management Platform",
+  "workspaces": ["shared", "backend", "frontend"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "typecheck": "npm run build -w backend && npm run typecheck -w frontend",
+    "db:up": "docker start aidmp-postgres || docker run -d --name aidmp-postgres -e POSTGRES_USER=aidmp -e POSTGRES_PASSWORD=aidmp_dev -e POSTGRES_DB=aidmp -p 5433:5432 -v aidmp_pgdata:/var/lib/postgresql/data --restart unless-stopped postgres:16-alpine",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "prisma migrate reset --force",
+    "db:studio": "prisma studio",
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "schema": "prisma/schema.prisma",
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0",
+    "dotenv": "^16.4.5",
+    "prisma": "^6.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

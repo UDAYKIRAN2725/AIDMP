@@ -1,0 +1,299 @@
+/**
+ * Types and constants shared by backend and frontend.
+ * Enum values mirror prisma/schema.prisma. Dates are ISO strings over the wire.
+ */
+
+export const PROJECT_STATUSES = ['PLANNING', 'READY', 'IN_PROGRESS', 'TESTING', 'COMPLETED', 'FAILED', 'ON_HOLD'] as const;
+export const TASK_STATUSES = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED'] as const;
+export const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
+export const AGENT_TYPES = ['DEVELOPER', 'TESTER', 'REVIEWER', 'PLANNER'] as const;
+export const AGENT_STATUSES = ['IDLE', 'WORKING', 'WAITING', 'COMPLETED', 'FAILED'] as const;
+export const GIT_PROVIDERS = ['GITHUB', 'GITLAB', 'BITBUCKET', 'OTHER'] as const;
+export const PR_STATUSES = ['DRAFT', 'OPEN', 'MERGED', 'CLOSED'] as const;
+export const MERGE_STATUSES = ['PENDING', 'CLEAN', 'CONFLICTS', 'MERGED'] as const;
+export const TEST_STATUSES = ['RUNNING', 'PASSED', 'FAILED', 'SKIPPED'] as const;
+export const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
+
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export type Priority = (typeof PRIORITIES)[number];
+export type AgentType = (typeof AGENT_TYPES)[number];
+export type AgentStatus = (typeof AGENT_STATUSES)[number];
+export type GitProvider = (typeof GIT_PROVIDERS)[number];
+export type PullRequestStatus = (typeof PR_STATUSES)[number];
+export type MergeStatus = (typeof MERGE_STATUSES)[number];
+export type TestStatus = (typeof TEST_STATUSES)[number];
+export type Severity = (typeof SEVERITIES)[number];
+
+export const ALLOWED_DOCUMENT_EXTENSIONS = ['.pdf', '.docx'] as const;
+
+// ───────── DTOs ─────────
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  avatarUrl: string | null;
+}
+
+export interface ProjectDocument {
+  id: string;
+  projectId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  gitRepoUrl: string | null;
+  startDate: string | null;
+  expectedEndDate: string | null;
+  workspacePath: string | null;
+  createdAt: string;
+  updatedAt: string;
+  taskCount: number;
+  doneTaskCount: number;
+  progress: number; // 0-100
+  documentCount: number;
+}
+
+export interface ProjectDetail extends Project {
+  owner: User;
+  documents: ProjectDocument[];
+  taskBreakdown: Record<TaskStatus, number>;
+  agents: AgentSummary[];
+  gitRepository: GitRepositoryInfo | null;
+}
+
+export interface AgentRef {
+  id: string;
+  name: string;
+  type: AgentType;
+}
+
+export interface TaskRef {
+  id: string;
+  number: number;
+  title: string;
+  status: TaskStatus;
+}
+
+export interface Task {
+  id: string;
+  number: number;
+  projectId: string;
+  title: string;
+  description: string | null;
+  acceptanceCriteria: string | null;
+  status: TaskStatus;
+  priority: Priority;
+  assigneeId: string | null;
+  dueDate: string | null;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  project: { id: string; name: string };
+  assignee: AgentRef | null;
+  dependencies: TaskRef[];
+}
+
+export interface AgentSummary {
+  id: string;
+  name: string;
+  type: AgentType;
+  status: AgentStatus;
+  runtime: string;
+  description: string | null;
+  lastActivityAt: string | null;
+  project: { id: string; name: string } | null;
+  currentTask: TaskRef | null;
+  executionDurationMs: number | null;
+  currentExecutionStartedAt: string | null;
+}
+
+export interface LogLine {
+  ts: string;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+}
+
+export interface AgentExecution {
+  id: string;
+  agentId: string;
+  status: AgentStatus;
+  summary: string | null;
+  logs: LogLine[];
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  task: TaskRef | null;
+}
+
+export interface AgentDetail extends AgentSummary {
+  executions: AgentExecution[];
+  stats: { total: number; completed: number; failed: number };
+}
+
+export interface GitRepositoryInfo {
+  id: string;
+  projectId: string;
+  projectName?: string;
+  provider: GitProvider;
+  url: string;
+  name: string;
+  defaultBranch: string;
+}
+
+export interface GitCommit {
+  id: string;
+  sha: string | null;
+  title: string;
+  branch: string;
+  authorName: string;
+  additions: number;
+  deletions: number;
+  occurredAt: string;
+  repositoryName: string;
+  task: TaskRef | null;
+}
+
+export interface GitPullRequest {
+  id: string;
+  prNumber: number | null;
+  title: string;
+  branch: string;
+  baseBranch: string | null;
+  authorName: string;
+  prStatus: PullRequestStatus | null;
+  mergeStatus: MergeStatus | null;
+  occurredAt: string;
+  repositoryName: string;
+}
+
+export interface GitBranch {
+  name: string;
+  repositoryName: string;
+  isDefault: boolean;
+  commitCount: number;
+  lastCommitAt: string | null;
+  lastAuthor: string | null;
+  openPullRequest: boolean;
+  mergeStatus: MergeStatus | null;
+}
+
+export interface GitContributor {
+  name: string;
+  commits: number;
+  additions: number;
+  deletions: number;
+  lastActiveAt: string;
+}
+
+export interface GitOverview {
+  repositories: GitRepositoryInfo[];
+  branches: GitBranch[];
+  commits: GitCommit[];
+  pullRequests: GitPullRequest[];
+  contributors: GitContributor[];
+  mergeSummary: Record<MergeStatus, number>;
+}
+
+export interface TestExecution {
+  id: string;
+  projectId: string;
+  suiteName: string;
+  status: TestStatus;
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  durationMs: number;
+  commitSha: string | null;
+  executedAt: string;
+  project: { id: string; name: string };
+  task: TaskRef | null;
+}
+
+export interface TestSummary {
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  successRate: number;
+  executions: number;
+}
+
+export interface ErrorLog {
+  id: string;
+  projectId: string;
+  severity: Severity;
+  source: string;
+  message: string;
+  stackTrace: string | null;
+  commitSha: string | null;
+  resolved: boolean;
+  resolvedAt: string | null;
+  createdAt: string;
+  project: { id: string; name: string };
+  task: TaskRef | null;
+  agent: { id: string; name: string } | null;
+}
+
+export interface ProjectActivity {
+  id: string;
+  projectId: string;
+  actorType: 'USER' | 'AGENT' | 'SYSTEM';
+  actorName: string;
+  action: string;
+  message: string;
+  createdAt: string;
+  project?: { id: string; name: string };
+}
+
+export interface DashboardStats {
+  totals: {
+    projects: number;
+    activeProjects: number;
+    completedProjects: number;
+    tasks: number;
+    tasksInProgress: number;
+    failedTasks: number;
+    activeAgents: number;
+    testSuccessRate: number;
+  };
+  projectProgress: { id: string; name: string; status: ProjectStatus; progress: number; done: number; total: number }[];
+  taskStatusBreakdown: Record<TaskStatus, number>;
+  recentActivities: ProjectActivity[];
+  recentCommits: GitCommit[];
+  agents: AgentSummary[];
+  recentErrors: ErrorLog[];
+  failedTests: TestExecution[];
+}
+
+export interface SearchResults {
+  projects: { id: string; name: string; status: ProjectStatus }[];
+  tasks: { id: string; number: number; title: string; projectId: string; status: TaskStatus }[];
+  agents: { id: string; name: string; type: AgentType }[];
+}
+
+export interface NotificationItem {
+  id: string;
+  kind: 'error' | 'agent' | 'task';
+  title: string;
+  detail: string;
+  severity: Severity;
+  createdAt: string;
+  link: string;
+}
+
+/** Event envelope reserved for the future WebSocket gateway (see backend/src/realtime). */
+export interface RealtimeEvent<T = unknown> {
+  type: string;
+  projectId?: string;
+  payload: T;
+  at: string;
+}
