@@ -31,6 +31,22 @@ Prisma models in `prisma/schema.prisma`: `User`, `Project`, `ProjectDocument`, `
 - Extra CHECK constraints are added in the initial migration: no self-dependency, ordered project dates, valid test counts, and non-negative sizes and durations.
 - Dependency cycles are rejected in `task.service.ts`.
 
+## Agent integration and human-in-the-loop
+
+```
+Kiro IDE ──MCP──▶ AIDMP MCP server (plugin) ──REST──▶ AIDMP API ◀── UI (Inbox)
+```
+
+- Kiro does the development work. AIDMP is the system of record and the control surface.
+- Agents report through agent endpoints: bulk task plans, execution start, logs and finish, commits and pull requests, tests, errors and activity. These are protected by `AGENT_API_TOKEN` when it is set (`middleware/agent-auth.ts`).
+- **Checkpoints:** the agent creates an `ApprovalRequest` (`PLAN_APPROVAL`, `DECISION`, `QUESTION`, `ACCESS_REQUEST` or `PUSH_APPROVAL`). It then long-polls `GET /approvals/:id/wait`, which returns at most 120 s later and is called repeatedly. The user answers in the Inbox, and that response wakes the long-poll immediately through the in-process event bus.
+- Responses use a conditional update, so two people answering at the same time can't both win.
+- Secrets are never collected by AIDMP. Access requests tell the user to put credentials in the project's `.env`.
+
+## Docker
+
+`docker-compose.yml` runs three services: `db` (Postgres 16), `api` (runs `prisma migrate deploy`, optionally seeds an empty database, then starts the API, with a health check) and `web` (nginx serving the built SPA and proxying `/api`). Ports are bound to 127.0.0.1 and configured with `AIDMP_API_PORT` and `AIDMP_WEB_PORT`.
+
 ## Extension points for later phases
 
 | Future capability | Where it plugs in |

@@ -10,9 +10,12 @@ let passed = 0;
 let failed = 0;
 
 async function call(method, path, body, { form } = {}) {
+  const headers = {};
+  if (body && !form) headers['Content-Type'] = 'application/json';
+  if (process.env.AGENT_API_TOKEN) headers.Authorization = `Bearer ${process.env.AGENT_API_TOKEN}`;
   const res = await fetch(BASE + path, {
     method,
-    headers: body && !form ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: form ?? (body ? JSON.stringify(body) : undefined),
   });
   const text = await res.text();
@@ -28,6 +31,28 @@ function check(name, cond, extra) {
 
 function pdfBlob() {
   return new Blob(['%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'], { type: 'application/pdf' });
+}
+
+/** Minimal valid single-page PDF containing `text` (for text-extraction tests). */
+function textPdf(text) {
+  const stream = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, '\\$&')}) Tj ET`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new Blob([out], { type: 'application/pdf' });
 }
 
 const unique = `Smoke ${Date.now()}`;
@@ -133,6 +158,73 @@ check('PATCH /errors resolve', resolved.json?.data?.resolved === true && resolve
 const summary = await call('GET', `/tests/summary?projectId=${project.id}`);
 check('GET /tests/summary scoped = 80%', summary.json?.data?.successRate === 80, summary.json);
 check('DELETE /errors 204', (await call('DELETE', `/errors/${err.json.data.id}`)).status === 204);
+
+console.log('\nAgent integration');
+const sowPdf = textPdf('Statement of Work: build a todo app with login');
+const sowForm = new FormData();
+sowForm.append('file', sowPdf, 'sow.pdf');
+const sow = await call('POST', `/projects/${project.id}/documents`, null, { form: sowForm });
+const sowText = await call('GET', `/documents/${sow.json?.data?.id}/text`);
+check('GET /documents/:id/text extracts PDF text', sowText.status === 200 && sowText.json.data.text.includes('todo app'), sowText.json);
+
+const ctx = await call('GET', `/projects/${project.id}/context`);
+check('GET /projects/:id/context', ctx.status === 200 && Array.isArray(ctx.json.data.tasks) && Array.isArray(ctx.json.data.documents), ctx.json);
+
+const bulk = await call('POST', '/tasks/bulk', {
+  projectId: project.id,
+  actorName: 'Kiro',
+  tasks: [
+    { key: 'setup', title: 'Project setup', priority: 'HIGH' },
+    { key: 'api', title: 'Build API', dependsOnKeys: ['setup'] },
+    { key: 'ui', title: 'Build UI', dependsOnKeys: ['setup', 'api'], dependsOnIds: [t2.json.data.id] },
+  ],
+});
+check('POST /tasks/bulk → 201 with deps', bulk.status === 201 && bulk.json.data.length === 3 && bulk.json.data.find((t) => t.key === 'ui').dependencies.length === 3, bulk.json);
+const bulkCycle = await call('POST', '/tasks/bulk', { projectId: project.id, tasks: [{ key: 'a', title: 'A', dependsOnKeys: ['b'] }, { key: 'b', title: 'B', dependsOnKeys: ['a'] }] });
+check('POST /tasks/bulk cycle → 400', bulkCycle.status === 400, bulkCycle.json);
+const setupTask = bulk.json.data.find((t) => t.key === 'setup');
+
+const exec = await call('POST', `/agents/${agent.json.data.id}/executions`, { taskId: setupTask.id });
+check('POST /agents/:id/executions → 201', exec.status === 201, exec.json);
+const logs = await call('POST', `/executions/${exec.json.data.id}/logs`, { lines: [{ message: 'Installing deps' }, { level: 'warn', message: 'Slow network' }] });
+check('POST /executions/:id/logs', logs.status === 200 && logs.json.data.appended === 2, logs.json);
+const agentWorking = await call('GET', `/agents/${agent.json.data.id}`);
+check('agent is WORKING on task', agentWorking.json.data.status === 'WORKING' && agentWorking.json.data.currentTask?.id === setupTask.id, agentWorking.json.data);
+
+const commit = await call('POST', '/git/activities', { projectId: project.id, taskId: setupTask.id, type: 'COMMIT', title: 'chore: scaffold', branch: 'main', sha: 'deadbeefcafe', authorName: 'Kiro', additions: 120 });
+check('POST /git/activities commit → 201', commit.status === 201, commit.json);
+const commitNoSha = await call('POST', '/git/activities', { projectId: project.id, type: 'COMMIT', title: 'x', branch: 'main', authorName: 'Kiro' });
+check('POST /git/activities commit w/o sha → 400', commitNoSha.status === 400);
+
+const fin = await call('POST', `/executions/${exec.json.data.id}/finish`, { status: 'COMPLETED', summary: 'Setup done' });
+check('POST /executions/:id/finish', fin.status === 200 && fin.json.data.durationMs >= 0, fin.json);
+const finAgain = await call('POST', `/executions/${exec.json.data.id}/finish`, { status: 'COMPLETED' });
+check('finish twice → 409', finAgain.status === 409);
+
+const act = await call('POST', `/projects/${project.id}/activities`, { actorName: 'Kiro', action: 'note', message: 'Smoke note' });
+check('POST /projects/:id/activities → 201', act.status === 201);
+
+console.log('\nApprovals (human-in-the-loop)');
+const ap = await call('POST', '/approvals', { projectId: project.id, agentId: agent.json.data.id, taskId: setupTask.id, type: 'DECISION', title: 'Pick DB', options: ['Postgres', 'SQLite'] });
+check('POST /approvals → 201 PENDING', ap.status === 201 && ap.json.data.status === 'PENDING', ap.json);
+const waitShort = await call('GET', `/approvals/${ap.json.data.id}/wait?timeoutSec=1`);
+check('wait times out while pending', waitShort.status === 200 && waitShort.json.data.status === 'PENDING');
+const badChoice = await call('POST', `/approvals/${ap.json.data.id}/respond`, { status: 'ANSWERED', choice: 'Mongo' });
+check('respond with invalid choice → 400', badChoice.status === 400);
+// Long-poll resolves when the user answers.
+const waiter = call('GET', `/approvals/${ap.json.data.id}/wait?timeoutSec=20`);
+await new Promise((r) => setTimeout(r, 300));
+const t0 = Date.now();
+const answered = await call('POST', `/approvals/${ap.json.data.id}/respond`, { status: 'ANSWERED', choice: 'Postgres', response: 'Use Postgres 16' });
+check('respond → ANSWERED', answered.status === 200 && answered.json.data.choice === 'Postgres', answered.json);
+const woke = await waiter;
+check('long-poll wakes on response', woke.json?.data?.status === 'ANSWERED' && Date.now() - t0 < 5000, woke.json);
+const twice = await call('POST', `/approvals/${ap.json.data.id}/respond`, { status: 'APPROVED' });
+check('respond twice → 409', twice.status === 409);
+const ap2 = await call('POST', '/approvals', { projectId: project.id, type: 'QUESTION', title: 'Which port?' });
+check('cancel approval', (await call('POST', `/approvals/${ap2.json.data.id}/cancel`, { reason: 'not needed' })).json?.data?.status === 'CANCELLED');
+const pend = await call('GET', `/approvals?projectId=${project.id}&status=PENDING`);
+check('GET /approvals filtered', pend.status === 200 && pend.json.data.length === 0, pend.json);
 
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);

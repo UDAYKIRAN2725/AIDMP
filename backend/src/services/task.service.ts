@@ -153,6 +153,100 @@ export async function updateTask(id: string, input: UpdateTaskInput) {
   return toDto(task);
 }
 
+export interface BulkTaskInput {
+  key: string;
+  title: string;
+  description?: string | null;
+  acceptanceCriteria?: string | null;
+  status: CreateTaskInput['status'];
+  priority: CreateTaskInput['priority'];
+  assigneeId?: string | null;
+  dueDate?: Date | null;
+  dependsOnKeys: string[];
+  dependsOnIds: string[];
+}
+
+/**
+ * Creates a whole plan in one transaction (used by agents after SOW analysis).
+ * Dependencies can reference other items in the batch by `key` or existing tasks by id. Cycles are rejected.
+ */
+export async function createTasksBulk(projectId: string, items: BulkTaskInput[], actorName = 'Agent') {
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+  if (!project) throw badRequest('Project does not exist');
+
+  const keys = new Set<string>();
+  for (const it of items) {
+    if (keys.has(it.key)) throw badRequest(`Duplicate key "${it.key}"`);
+    keys.add(it.key);
+  }
+  for (const it of items) {
+    for (const k of it.dependsOnKeys) {
+      if (!keys.has(k)) throw badRequest(`Task "${it.key}" depends on unknown key "${k}"`);
+      if (k === it.key) throw badRequest(`Task "${it.key}" cannot depend on itself`);
+    }
+  }
+  // Cycle check within the batch (existing tasks cannot depend on new ones, so they cannot close a cycle).
+  const state = new Map<string, 0 | 1 | 2>();
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const visit = (k: string) => {
+    if (state.get(k) === 2) return;
+    if (state.get(k) === 1) throw badRequest(`Circular dependency involving "${k}"`);
+    state.set(k, 1);
+    for (const d of byKey.get(k)!.dependsOnKeys) visit(d);
+    state.set(k, 2);
+  };
+  items.forEach((i) => visit(i.key));
+
+  const existingIds = [...new Set(items.flatMap((i) => i.dependsOnIds))];
+  if (existingIds.length) {
+    const found = await prisma.task.count({ where: { id: { in: existingIds }, projectId } });
+    if (found !== existingIds.length) throw badRequest('dependsOnIds must reference existing tasks in the same project');
+  }
+  const assignees = [...new Set(items.map((i) => i.assigneeId).filter(Boolean))] as string[];
+  if (assignees.length && (await prisma.agent.count({ where: { id: { in: assignees } } })) !== assignees.length) {
+    throw badRequest('Assigned agent does not exist');
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const idByKey = new Map<string, string>();
+    const positions = new Map<string, number>();
+    for (const it of items) {
+      if (!positions.has(it.status)) {
+        const agg = await tx.task.aggregate({ where: { projectId, status: it.status }, _max: { position: true } });
+        positions.set(it.status, (agg._max.position ?? -1) + 1);
+      }
+      const position = positions.get(it.status)!;
+      positions.set(it.status, position + 1);
+      const t = await tx.task.create({
+        data: {
+          projectId,
+          title: it.title,
+          description: it.description ?? null,
+          acceptanceCriteria: it.acceptanceCriteria ?? null,
+          status: it.status,
+          priority: it.priority,
+          assigneeId: it.assigneeId ?? null,
+          dueDate: it.dueDate ?? null,
+          position,
+        },
+      });
+      idByKey.set(it.key, t.id);
+    }
+    const edges = items.flatMap((it) => [
+      ...it.dependsOnKeys.map((k) => ({ taskId: idByKey.get(it.key)!, dependsOnTaskId: idByKey.get(k)! })),
+      ...it.dependsOnIds.map((id) => ({ taskId: idByKey.get(it.key)!, dependsOnTaskId: id })),
+    ]);
+    if (edges.length) await tx.taskDependency.createMany({ data: edges, skipDuplicates: true });
+    return tx.task.findMany({ where: { id: { in: [...idByKey.values()] } }, include: taskInclude, orderBy: { number: 'asc' } }).then((rows) =>
+      rows.map((r) => ({ ...toDto(r), key: [...idByKey.entries()].find(([, v]) => v === r.id)![0] })),
+    );
+  });
+
+  await logActivity({ projectId, actorType: 'AGENT', actorName, action: 'task.bulk_created', message: `Created ${created.length} tasks from plan` });
+  eventBus.publish('task.bulk_created', { count: created.length }, projectId);
+  return created;
+}
+
 export async function deleteTask(id: string) {
   const task = await prisma.task.findUnique({ where: { id } });
   if (!task) throw notFound('Task');

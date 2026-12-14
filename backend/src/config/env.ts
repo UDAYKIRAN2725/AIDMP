@@ -14,6 +14,8 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   WORKSPACES_DIR: z.string().default('./workspaces'),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(20),
+  /** When set, agent-only endpoints require `Authorization: Bearer <token>`. */
+  AGENT_API_TOKEN: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

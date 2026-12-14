@@ -1,0 +1,57 @@
+# Runs the full AIDMP stack: PostgreSQL, API and web UI.
+#   docker compose up -d --build
+# UI:  http://localhost:${AIDMP_WEB_PORT:-8080}
+# API: http://localhost:${AIDMP_API_PORT:-4000}/api   (used by the AIDMP MCP server / Kiro plugin)
+# Configure via environment variables or a .env file next to this compose file (see .env.example).
+name: aidmp
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aidmp
+      POSTGRES_PASSWORD: ${AIDMP_DB_PASSWORD:-aidmp_dev}
+      POSTGRES_DB: aidmp
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aidmp -d aidmp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://aidmp:${AIDMP_DB_PASSWORD:-aidmp_dev}@db:5432/aidmp?schema=public
+      CORS_ORIGIN: http://localhost:${AIDMP_WEB_PORT:-8080}
+      LOG_LEVEL: ${AIDMP_LOG_LEVEL:-info}
+      AGENT_API_TOKEN: ${AGENT_API_TOKEN:-}
+      SEED_DEMO_DATA: ${AIDMP_SEED_DEMO_DATA:-false}
+      MAX_UPLOAD_MB: 20
+    ports:
+      - "127.0.0.1:${AIDMP_API_PORT:-4000}:4000"
+    volumes:
+      - workspaces:/app/workspaces
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "127.0.0.1:${AIDMP_WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  workspaces:

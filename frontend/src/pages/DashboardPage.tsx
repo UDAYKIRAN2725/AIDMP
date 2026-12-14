@@ -31,6 +31,16 @@ export function DashboardPage() {
     <div className="space-y-6">
       <PageHeader title="Dashboard" description="Overview of projects, tasks, agents and quality across your workspace." />
 
+      {t.pendingApprovals > 0 && (
+        <Link to="/inbox" className="flex items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 hover:bg-amber-500/15">
+          <AlertOctagon className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            {t.pendingApprovals} agent {t.pendingApprovals === 1 ? 'request is' : 'requests are'} waiting for your input. Development is paused until you respond.
+          </span>
+          <span className="text-xs font-medium">Open inbox →</span>
+        </Link>
+      )}
+
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label="Total projects" value={t.projects} icon={<FolderKanban className="h-4 w-4" />} />
         <StatCard label="Active projects" value={t.activeProjects} hint="In progress or testing" icon={<Activity className="h-4 w-4" />} tone="text-sky-400" />

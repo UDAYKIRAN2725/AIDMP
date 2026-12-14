@@ -1,5 +1,7 @@
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // native for local dev; debian-openssl-3.0.x for the Docker image (node:20-bookworm-slim)
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
@@ -98,6 +100,22 @@ enum ActorType {
   SYSTEM
 }
 
+enum ApprovalType {
+  PLAN_APPROVAL   // agent proposes a task plan from the SOW
+  DECISION        // agent hit a decision point or an error and needs a choice
+  QUESTION        // agent needs clarification (free-text answer)
+  ACCESS_REQUEST  // agent needs credentials / access (provided outside AIDMP, e.g. in .env)
+  PUSH_APPROVAL   // agent wants to push / merge to the remote repository
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  ANSWERED
+  CANCELLED
+}
+
 // ───────── Models ─────────
 
 model User {
@@ -136,6 +154,7 @@ model Project {
   testExecutions TestExecution[]
   errorLogs      ErrorLog[]
   activities     ProjectActivity[]
+  approvals      ApprovalRequest[]
 
   @@unique([name, ownerId])
   @@index([status])
@@ -186,6 +205,7 @@ model Task {
   testRuns     TestExecution[]
   errorLogs    ErrorLog[]
   gitActivity  GitActivity[]
+  approvals    ApprovalRequest[]
 
   @@index([projectId, status])
   @@index([assigneeId])
@@ -225,6 +245,7 @@ model Agent {
   assignedTasks Task[]          @relation("TaskAssignee")
   executions   AgentExecution[]
   errorLogs    ErrorLog[]
+  approvals    ApprovalRequest[]
 
   @@index([projectId])
   @@index([status])
@@ -357,4 +378,34 @@ model ProjectActivity {
 
   @@index([projectId, createdAt])
   @@map("project_activities")
+}
+
+/// Human-in-the-loop checkpoint raised by an agent and answered by a user in the UI (Inbox).
+model ApprovalRequest {
+  id          String         @id @default(uuid()) @db.Uuid
+  projectId   String         @db.Uuid
+  taskId      String?        @db.Uuid
+  agentId     String?        @db.Uuid
+  type        ApprovalType
+  status      ApprovalStatus @default(PENDING)
+  title       String
+  description String?
+  /// Optional list of choices (string[]) the user can pick from.
+  options     Json?
+  /// Optional structured context, e.g. the proposed task plan.
+  payload     Json?
+  choice      String?
+  response    String?
+  respondedBy String?
+  respondedAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  agent   Agent?  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([projectId, status])
+  @@map("approval_requests")
 }

@@ -9,7 +9,21 @@ A web application for managing software projects that will be built by AI coding
 - Node.js 20 or newer, and npm 10 or newer
 - Docker, used only to run PostgreSQL. Any local PostgreSQL 14+ also works; change `DATABASE_URL` to point at it.
 
-## Quick start
+## Run with Docker (full stack)
+
+This is how the Kiro plugin starts AIDMP, and it's the easiest way to run it:
+
+```bash
+cp .env.example .env          # optional: change the ports, set AGENT_API_TOKEN
+docker compose up -d --build
+```
+
+- UI: http://localhost:8080
+- API: http://localhost:4000/api
+
+Migrations run automatically on startup. To load the demo data on first start, set `AIDMP_SEED_DEMO_DATA=true`. Change the ports with `AIDMP_WEB_PORT` and `AIDMP_API_PORT`. Data is kept in the Docker volumes `aidmp_db-data` and `aidmp_workspaces`. Stop the stack with `docker compose down`, or add `-v` to also delete the data.
+
+## Local development quick start
 
 ```bash
 # 1. Install dependencies (also generates the Prisma client)
@@ -104,6 +118,17 @@ The smoke test covers project, document, task (including dependencies and cycle 
 ├── docs/              architecture.md, api.md
 └── workspaces/        Per-project workspaces and uploaded SOWs (gitignored)
 ```
+
+## Agent integration (Kiro plugin)
+
+AIDMP is built to be driven by a coding agent through the AIDMP MCP server, which is shipped separately as a Kiro plugin. The agent:
+
+1. reads the project context and the SOW text (`/projects/:id/context`, `/documents/:id/text`);
+2. proposes a task plan and waits for **plan approval** in the Inbox;
+3. creates the tasks (`/tasks/bulk`) and works through them, reporting runs, logs, commits, test results and errors;
+4. stops at **checkpoints** (decisions, questions, access requests, push approvals) until you respond in the **Inbox**.
+
+See the "Agent integration" section of [docs/api.md](docs/api.md). Set `AGENT_API_TOKEN` to require a token for agent writes.
 
 ## Notes
 

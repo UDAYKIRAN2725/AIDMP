@@ -9,11 +9,12 @@ export async function getDashboardStats(projectId?: string) {
   const projectWhere = projectId ? { id: projectId } : {};
   const taskWhere = projectId ? { projectId } : {};
 
-  const [projects, taskGroups, activeAgents, testSummary] = await Promise.all([
+  const [projects, taskGroups, activeAgents, testSummary, pendingApprovals] = await Promise.all([
     prisma.project.findMany({ where: projectWhere, select: { id: true, name: true, status: true }, orderBy: { updatedAt: 'desc' } }),
     prisma.task.groupBy({ by: ['projectId', 'status'], where: taskWhere, _count: { _all: true } }),
     prisma.agent.count({ where: { projectId, status: 'WORKING' } }),
     getTestSummary(projectId),
+    prisma.approvalRequest.count({ where: { status: 'PENDING', projectId } }),
   ]);
 
   const taskStatusBreakdown = Object.fromEntries(TASK_STATUSES.map((s) => [s, 0])) as Record<TaskStatus, number>;
@@ -45,6 +46,7 @@ export async function getDashboardStats(projectId?: string) {
       failedTasks: taskStatusBreakdown.FAILED,
       activeAgents,
       testSuccessRate: testSummary.successRate,
+      pendingApprovals,
     },
     projectProgress: projects.map((p) => {
       const c = perProject.get(p.id) ?? { done: 0, total: 0 };

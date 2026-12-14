@@ -264,6 +264,7 @@ export interface DashboardStats {
     failedTasks: number;
     activeAgents: number;
     testSuccessRate: number;
+    pendingApprovals: number;
   };
   projectProgress: { id: string; name: string; status: ProjectStatus; progress: number; done: number; total: number }[];
   taskStatusBreakdown: Record<TaskStatus, number>;
@@ -282,12 +283,37 @@ export interface SearchResults {
 
 export interface NotificationItem {
   id: string;
-  kind: 'error' | 'agent' | 'task';
+  kind: 'error' | 'agent' | 'task' | 'approval';
   title: string;
   detail: string;
   severity: Severity;
   createdAt: string;
   link: string;
+}
+
+export const APPROVAL_TYPES = ['PLAN_APPROVAL', 'DECISION', 'QUESTION', 'ACCESS_REQUEST', 'PUSH_APPROVAL'] as const;
+export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'ANSWERED', 'CANCELLED'] as const;
+export type ApprovalType = (typeof APPROVAL_TYPES)[number];
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** Human-in-the-loop request raised by an agent and answered in the Inbox. */
+export interface ApprovalRequest {
+  id: string;
+  projectId: string;
+  type: ApprovalType;
+  status: ApprovalStatus;
+  title: string;
+  description: string | null;
+  options: string[] | null;
+  payload: unknown;
+  choice: string | null;
+  response: string | null;
+  respondedBy: string | null;
+  respondedAt: string | null;
+  createdAt: string;
+  project: { id: string; name: string };
+  task: TaskRef | null;
+  agent: AgentRef | null;
 }
 
 /** Event envelope reserved for the future WebSocket gateway (see backend/src/realtime). */

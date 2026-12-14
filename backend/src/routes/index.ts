@@ -4,7 +4,22 @@ import * as task from '../controllers/task.controller';
 import * as agent from '../controllers/agent.controller';
 import * as quality from '../controllers/quality.controller';
 import * as dashboard from '../controllers/dashboard.controller';
+import * as ops from '../controllers/agent-ops.controller';
+import { requireAgentToken } from '../middleware/agent-auth';
 import { upload } from '../middleware/upload';
+import {
+  appendLogsSchema,
+  bulkTasksSchema,
+  cancelApprovalSchema,
+  createActivitySchema,
+  createApprovalSchema,
+  finishExecutionSchema,
+  listApprovalsQuery,
+  reportGitSchema,
+  respondApprovalSchema,
+  startExecutionSchema,
+  waitQuery,
+} from '../validation/agent-ops.validation';
 import { validate } from '../middleware/validate';
 import { idParams } from '../validation/common';
 import { listProjectsQuery, updateProjectSchema } from '../validation/project.validation';
@@ -65,6 +80,24 @@ api.get('/git/overview', validate({ query: projectScopedQuery }), quality.gitOve
 api.get('/tests/summary', validate({ query: projectScopedQuery }), quality.testSummary);
 api.get('/tests/executions', validate({ query: listTestsQuery }), quality.listTests);
 api.post('/tests/executions', validate({ body: createTestSchema }), quality.createTest);
+
+// ───────── Agent integration (used by the AIDMP MCP server / Kiro plugin) ─────────
+// Agent-only writes are protected by AGENT_API_TOKEN when it is set. Responding to approvals is a UI action.
+api.get('/projects/:id/context', validate({ params: idParams }), ops.projectContext);
+api.post('/projects/:id/activities', requireAgentToken, validate({ params: idParams, body: createActivitySchema }), ops.createActivity);
+api.get('/documents/:id/text', validate({ params: idParams }), ops.documentText);
+api.post('/tasks/bulk', requireAgentToken, validate({ body: bulkTasksSchema }), ops.bulkTasks);
+api.post('/agents/:id/executions', requireAgentToken, validate({ params: idParams, body: startExecutionSchema }), ops.startExecution);
+api.post('/executions/:id/logs', requireAgentToken, validate({ params: idParams, body: appendLogsSchema }), ops.appendLogs);
+api.post('/executions/:id/finish', requireAgentToken, validate({ params: idParams, body: finishExecutionSchema }), ops.finishExecution);
+api.post('/git/activities', requireAgentToken, validate({ body: reportGitSchema }), ops.reportGit);
+
+api.get('/approvals', validate({ query: listApprovalsQuery }), ops.listApprovals);
+api.post('/approvals', requireAgentToken, validate({ body: createApprovalSchema }), ops.createApproval);
+api.get('/approvals/:id', validate({ params: idParams }), ops.getApproval);
+api.get('/approvals/:id/wait', validate({ params: idParams, query: waitQuery }), ops.waitApproval);
+api.post('/approvals/:id/respond', validate({ params: idParams, body: respondApprovalSchema }), ops.respondApproval);
+api.post('/approvals/:id/cancel', requireAgentToken, validate({ params: idParams, body: cancelApprovalSchema }), ops.cancelApproval);
 
 // Errors
 api.get('/errors', validate({ query: listErrorsQuery }), quality.listErrors);

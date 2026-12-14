@@ -66,6 +66,36 @@ Task body: `title`, `description`, `acceptanceCriteria`, `status` (`BACKLOG`, `T
 | --- | --- | --- |
 | GET | `/git/overview?projectId=` | Repositories, branches, commits, pull requests, contributors, merge summary |
 
+## Agent integration
+
+The AIDMP MCP server (the Kiro plugin) uses these endpoints. Routes marked 🔒 require `Authorization: Bearer <AGENT_API_TOKEN>` when that variable is set.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/projects/:id/context` | One-call snapshot: project, documents, tasks with dependencies, pending approvals |
+| GET | `/documents/:id/text` | Plain text extracted from a PDF/DOCX SOW (up to 200k characters) |
+| POST 🔒 | `/tasks/bulk` | `{ projectId, actorName?, tasks: [{ key, title, description?, acceptanceCriteria?, status?, priority?, assigneeId?, dueDate?, dependsOnKeys[], dependsOnIds[] }] }`. Created atomically. Cycles and unknown keys are rejected. |
+| POST 🔒 | `/agents/:id/executions` | Start a run, `{ taskId?, summary? }`. The agent becomes WORKING on the task, and any run it left open is closed as FAILED. |
+| POST 🔒 | `/executions/:id/logs` | `{ lines: [{ level: info, warn or error, message }] }` (1–200 lines per call) |
+| POST 🔒 | `/executions/:id/finish` | `{ status: COMPLETED or FAILED, summary? }`. Records the duration and sets the agent to IDLE or FAILED. |
+| POST 🔒 | `/git/activities` | Report a commit (needs `sha`), pull request (needs `prNumber`) or merge |
+| POST 🔒 | `/projects/:id/activities` | Add an activity-feed entry |
+
+### Approvals (human-in-the-loop)
+
+Agents raise a request, then wait. The user answers in the UI **Inbox**.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/approvals?projectId=&status=` | |
+| POST 🔒 | `/approvals` | `{ projectId, type, title, description?, options?: string[], payload?, taskId?, agentId? }`. The agent becomes WAITING. |
+| GET | `/approvals/:id` | |
+| GET | `/approvals/:id/wait?timeoutSec=55` | Long-poll. Returns as soon as the request is no longer PENDING, or after the timeout (max 120 s) with its current state. Call it again until it isn't PENDING. |
+| POST | `/approvals/:id/respond` | UI action: `{ status: APPROVED, REJECTED or ANSWERED, choice?, response? }`. A `choice` must be one of `options`. ANSWERED needs a choice or a response. Responding to a request that's already handled returns 409. |
+| POST 🔒 | `/approvals/:id/cancel` | `{ reason? }` |
+
+Types: `PLAN_APPROVAL` (task plan from the SOW), `DECISION` (pick one option or give instructions), `QUESTION` (free-text answer), `ACCESS_REQUEST` (the user provides credentials outside AIDMP, for example in `.env`, then marks it done), `PUSH_APPROVAL` (before pushing or merging to the remote).
+
 ## Tests and errors
 
 | Method | Path | Notes |

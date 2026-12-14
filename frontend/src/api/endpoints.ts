@@ -1,4 +1,5 @@
 import type {
+  ApprovalRequest,
   AgentDetail,
   AgentSummary,
   DashboardStats,
@@ -88,6 +89,12 @@ export const errorsApi = {
   list: (q?: { projectId?: string; severity?: string; resolved?: boolean; search?: string }) => api.get<ErrorLog[]>('/errors', q),
   update: (id: string, input: { resolved?: boolean; severity?: string }) => api.patch<ErrorLog>(`/errors/${id}`, input),
   remove: (id: string) => api.delete(`/errors/${id}`),
+};
+
+export const approvalsApi = {
+  list: (q?: { projectId?: string; status?: string }) => api.get<ApprovalRequest[]>('/approvals', q),
+  respond: (id: string, input: { status: 'APPROVED' | 'REJECTED' | 'ANSWERED'; choice?: string | null; response?: string | null }) =>
+    api.post<ApprovalRequest>(`/approvals/${id}/respond`, input),
 };
 
 export const miscApi = {

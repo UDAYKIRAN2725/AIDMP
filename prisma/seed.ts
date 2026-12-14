@@ -162,8 +162,14 @@ const commitMessages = [
 ];
 
 async function main() {
+  // Used by the Docker entrypoint: never wipe a database that already has projects.
+  if (process.env.SEED_IF_EMPTY === 'true' && (await prisma.project.count()) > 0) {
+    console.log('Database already has data; skipping demo seed.');
+    return;
+  }
   console.log('Resetting data…');
   await prisma.$transaction([
+    prisma.approvalRequest.deleteMany(),
     prisma.projectActivity.deleteMany(),
     prisma.errorLog.deleteMany(),
     prisma.testExecution.deleteMany(),
@@ -495,6 +501,40 @@ async function main() {
       data: { projectId: projects.get(project)!.id, actorType, actorName, action, message, createdAt: ago(0.5 + i * 3) },
     });
   }
+
+  // Human-in-the-loop requests
+  const portalId = projects.get('Customer Portal Revamp')!.id;
+  const mobileId = projects.get('Mobile Banking App')!.id;
+  await prisma.approvalRequest.createMany({
+    data: [
+      {
+        projectId: mobileId,
+        agentId: agents.get('Compass')!.id,
+        type: 'PLAN_APPROVAL',
+        title: 'Approve initial task plan (5 epics, 23 tasks)',
+        description: 'Proposed breakdown of the Mobile Banking SOW:\n\n1. Foundation: navigation, state, theming\n2. Authentication: biometric login, session handling\n3. Accounts: overview, transactions\n4. Transfers: internal, external, scheduled\n5. Cards: freeze/unfreeze, limits\n\nApprove to create the tasks and start development.',
+        createdAt: ago(0.4),
+      },
+      {
+        projectId: portalId,
+        agentId: agents.get('Forge')!.id,
+        taskId: taskIdByTitle.get('Customer Portal Revamp::Password reset flow'),
+        type: 'DECISION',
+        title: 'Password reset e2e test keeps failing on email delivery',
+        description: 'The SMTP sandbox rejects messages in CI. How should I proceed?',
+        options: ['Mock the email provider in tests', 'Retry with a different SMTP sandbox', 'Skip this test and continue'],
+        createdAt: ago(0.8),
+      },
+      {
+        projectId: portalId,
+        agentId: agents.get('Atlas')!.id,
+        type: 'ACCESS_REQUEST',
+        title: 'Need SSO client credentials for staging',
+        description: 'Add SSO_CLIENT_ID and SSO_CLIENT_SECRET to the project .env file, then mark this as done.',
+        createdAt: ago(1.1),
+      },
+    ],
+  });
 
   const counts = {
     projects: await prisma.project.count(),

@@ -1,9 +1,12 @@
 import { NavLink } from 'react-router-dom';
-import { Bot, FlaskConical, FolderKanban, GitBranch, LayoutDashboard, ListTodo, Settings, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Bot, FlaskConical, FolderKanban, GitBranch, Inbox, LayoutDashboard, ListTodo, Settings, X } from 'lucide-react';
+import { approvalsApi } from '../../api/endpoints';
 import { cn } from '../../lib/format';
 
 const nav = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/inbox', label: 'Inbox', icon: Inbox, badge: true },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/tasks', label: 'Tasks', icon: ListTodo },
   { to: '/agents', label: 'AI Agents', icon: Bot },
@@ -13,6 +16,13 @@ const nav = [
 ];
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { data: pending } = useQuery({
+    queryKey: ['approvals', { projectId: undefined, status: 'PENDING' }],
+    queryFn: () => approvalsApi.list({ status: 'PENDING' }),
+    refetchInterval: 5_000,
+  });
+  const pendingCount = pending?.length ?? 0;
+
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={onClose} />}
@@ -35,7 +45,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           </button>
         </div>
         <nav className="flex-1 space-y-0.5 p-2">
-          {nav.map(({ to, label, icon: Icon, end }) => (
+          {nav.map(({ to, label, icon: Icon, end, badge }) => (
             <NavLink
               key={to}
               to={to}
@@ -49,11 +59,12 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
               }
             >
               <Icon className="h-4 w-4 shrink-0" />
-              {label}
+              <span className="flex-1">{label}</span>
+              {badge && pendingCount > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 text-2xs font-semibold text-amber-300">{pendingCount}</span>}
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-line p-3 text-2xs text-zinc-600">Phase 1 · Mock agents</div>
+        <div className="border-t border-line p-3 text-2xs text-zinc-600">Agents connect via the AIDMP MCP server</div>
       </aside>
     </>
   );
