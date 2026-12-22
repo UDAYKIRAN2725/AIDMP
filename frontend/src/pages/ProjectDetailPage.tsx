@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bot, Download, ExternalLink, FileText, FolderOpen, ListTodo, Pencil, Trash2, Upload } from 'lucide-react';
 import { TASK_STATUSES } from '@aidmp/shared';
 import { projectsApi, type ProjectInput } from '../api/endpoints';
+import { BuildPanel } from '../components/BuildPanel';
 import { ProjectFormModal } from '../components/ProjectForm';
 import { StatusBadge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -209,6 +210,8 @@ export function ProjectDetailPage() {
           ))}
         </Card>
       </div>
+
+      <BuildPanel project={p} />
 
       <Card title="Activity" bodyClassName="divide-y divide-line">
         {!activities?.length && <EmptyState title="No activity yet" />}

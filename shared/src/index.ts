@@ -316,6 +316,38 @@ export interface ApprovalRequest {
   agent: AgentRef | null;
 }
 
+export const JOB_STATUSES = ['QUEUED', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+export type JobType = 'BUILD_PROJECT';
+
+/** A coding-agent session (for example one Kiro chat) that takes jobs from AIDMP. */
+export interface Worker {
+  id: string;
+  name: string;
+  kind: string;
+  workspacePath: string;
+  lastSeenAt: string;
+  online: boolean;
+  currentJob: { id: string; status: JobStatus; type: JobType; project: { id: string; name: string } } | null;
+}
+
+/** A unit of work started from the UI and executed by a worker. */
+export interface Job {
+  id: string;
+  projectId: string;
+  type: JobType;
+  status: JobStatus;
+  instructions: string | null;
+  pauseRequested: boolean;
+  cancelRequested: boolean;
+  summary: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  project: { id: string; name: string };
+  worker: { id: string; name: string; workspacePath: string; lastSeenAt: string; online: boolean } | null;
+}
+
 /** Event envelope reserved for the future WebSocket gateway (see backend/src/realtime). */
 export interface RealtimeEvent<T = unknown> {
   type: string;

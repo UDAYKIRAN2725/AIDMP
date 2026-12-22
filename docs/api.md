@@ -81,6 +81,26 @@ The AIDMP MCP server (the Kiro plugin) uses these endpoints. Routes marked 🔒 
 | POST 🔒 | `/git/activities` | Report a commit (needs `sha`), pull request (needs `prNumber`) or merge |
 | POST 🔒 | `/projects/:id/activities` | Add an activity-feed entry |
 
+### Jobs and workers (UI-driven development)
+
+The user starts and controls a build from the UI. An agent session (a **worker**, for example one Kiro chat) takes the job. Routes marked 🔒 are agent-only and need the token when `AGENT_API_TOKEN` is set. Agent requests may carry `X-AIDMP-Worker: <workerId>`, which counts as a heartbeat. A worker with no heartbeat for 3 minutes is shown as offline.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/projects/:id/jobs` | UI: queue a build, `{ type: BUILD_PROJECT, instructions? }`. Needs a SOW document (400 otherwise). Only one active job per project (409). |
+| GET | `/jobs?projectId=&status=&limit=` | Job list with the project and worker |
+| GET | `/jobs/:id` | |
+| POST | `/jobs/:id/pause` | UI: ask the agent to pause. It pauses at its next checkpoint. |
+| POST | `/jobs/:id/resume` | UI: resume a paused job |
+| POST | `/jobs/:id/cancel` | UI: a queued job, or one whose agent is offline, is cancelled at once. Otherwise the agent is told to stop at its next checkpoint. |
+| POST | `/jobs/:id/requeue` | UI: give a job whose agent went offline back to the queue |
+| GET | `/workers` | Agent sessions with `online` and their current job |
+| DELETE | `/workers/:id` | Remove a session. Refused (409) while it has an active job. |
+| POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. |
+| GET 🔒 | `/workers/:id/next?timeoutSec=50` | Long-poll (max 55 s). Returns `{ job, resumed }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker. |
+| GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. |
+| POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary? }` |
+
 ### Approvals (human-in-the-loop)
 
 Agents raise a request, then wait. The user answers in the UI **Inbox**.

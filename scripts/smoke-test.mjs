@@ -24,6 +24,18 @@ async function call(method, path, body, { form } = {}) {
   return { status: res.status, json, headers: res.headers, text };
 }
 
+/** Same as call(), but identifies as an agent worker (heartbeat header). */
+async function callAs(workerId, method, path, body) {
+  const headers = { 'X-AIDMP-Worker': workerId };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (process.env.AGENT_API_TOKEN) headers.Authorization = `Bearer ${process.env.AGENT_API_TOKEN}`;
+  const res = await fetch(BASE + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+  return { status: res.status, json };
+}
+
 function check(name, cond, extra) {
   if (cond) { passed++; console.log(`  ✓ ${name}`); }
   else { failed++; console.log(`  ✗ ${name}`, extra !== undefined ? JSON.stringify(extra).slice(0, 300) : ''); }
@@ -225,6 +237,84 @@ const ap2 = await call('POST', '/approvals', { projectId: project.id, type: 'QUE
 check('cancel approval', (await call('POST', `/approvals/${ap2.json.data.id}/cancel`, { reason: 'not needed' })).json?.data?.status === 'CANCELLED');
 const pend = await call('GET', `/approvals?projectId=${project.id}&status=PENDING`);
 check('GET /approvals filtered', pend.status === 200 && pend.json.data.length === 0, pend.json);
+
+console.log('\nJobs and workers (UI-driven development)');
+const emptyProj = await call('POST', '/projects', { name: `${unique} NoSow` });
+const noSow = await call('POST', `/projects/${emptyProj.json.data.id}/jobs`, { type: 'BUILD_PROJECT' });
+check('create job without SOW → 400', noSow.status === 400, noSow.json);
+await call('DELETE', `/projects/${emptyProj.json.data.id}`);
+
+const wk = await call('POST', '/workers/register', { name: `${unique} Kiro`, workspacePath: '/tmp/ws-1' });
+check('POST /workers/register → 201 online', wk.status === 201 && wk.json.data.online === true, wk.json);
+const wk2 = await call('POST', '/workers/register', { name: `${unique} Kiro`, workspacePath: '/tmp/ws-1' });
+check('register is idempotent for same name + workspace', wk2.json?.data?.id === wk.json.data.id);
+const wid = wk.json.data.id;
+const asWorker = (m, p, b) => callAs(wid, m, p, b);
+
+const idle = await asWorker('GET', `/workers/${wid}/next?timeoutSec=1`);
+check('next with empty queue → job null', idle.status === 200 && idle.json.data.job === null, idle.json);
+
+const job = await call('POST', `/projects/${project.id}/jobs`, { instructions: 'Use TypeScript' });
+check('POST /projects/:id/jobs → 201 QUEUED', job.status === 201 && job.json.data.status === 'QUEUED', job.json);
+const dupJob = await call('POST', `/projects/${project.id}/jobs`, {});
+check('second active job for project → 409', dupJob.status === 409, dupJob.json);
+
+const claimed = await asWorker('GET', `/workers/${wid}/next?timeoutSec=5`);
+check('worker claims the job', claimed.json?.data?.job?.id === job.json.data.id && claimed.json.data.job.status === 'RUNNING' && claimed.json.data.job.instructions === 'Use TypeScript', claimed.json);
+check('claimed job carries project info', claimed.json?.data?.job?.project?.id === project.id);
+const again = await asWorker('GET', `/workers/${wid}/next?timeoutSec=1`);
+check('worker asking again gets the same job back (resumed)', again.json?.data?.resumed === true && again.json.data.job.id === job.json.data.id, again.json);
+const jid = job.json.data.id;
+
+const cp1 = await asWorker('GET', `/jobs/${jid}/checkpoint?timeoutSec=1`);
+check('checkpoint → continue', cp1.json?.data?.action === 'continue', cp1.json);
+const other = await call('POST', '/workers/register', { name: `${unique} Other`, workspacePath: '' });
+const cpOther = await callAs(other.json.data.id, 'GET', `/jobs/${jid}/checkpoint?timeoutSec=1`);
+check('checkpoint from another worker → stop', cpOther.json?.data?.action === 'stop', cpOther.json);
+
+const pause = await call('POST', `/jobs/${jid}/pause`);
+check('pause → pauseRequested', pause.status === 200 && pause.json.data.pauseRequested === true, pause.json);
+const cp2 = await asWorker('GET', `/jobs/${jid}/checkpoint?timeoutSec=1`);
+check('checkpoint after pause → paused', cp2.json?.data?.action === 'paused', cp2.json);
+check('job status is PAUSED', (await call('GET', `/jobs/${jid}`)).json.data.status === 'PAUSED');
+// A paused checkpoint wakes up as soon as the user resumes.
+const pausedWait = asWorker('GET', `/jobs/${jid}/checkpoint?timeoutSec=20`);
+await new Promise((r) => setTimeout(r, 400));
+const tResume = Date.now();
+const resumed = await call('POST', `/jobs/${jid}/resume`);
+check('resume → RUNNING', resumed.status === 200 && resumed.json.data.status === 'RUNNING', resumed.json);
+const woke2 = await pausedWait;
+check('paused checkpoint wakes on resume', woke2.json?.data?.action === 'continue' && Date.now() - tResume < 6000, woke2.json);
+
+const cancelReq = await call('POST', `/jobs/${jid}/cancel`);
+check('cancel running job → stop requested (worker online)', cancelReq.status === 200 && cancelReq.json.data.cancelRequested === true && cancelReq.json.data.status === 'RUNNING', cancelReq.json);
+const cp3 = await asWorker('GET', `/jobs/${jid}/checkpoint?timeoutSec=1`);
+check('checkpoint after cancel → stop', cp3.json?.data?.action === 'stop', cp3.json);
+const done = await asWorker('POST', `/jobs/${jid}/complete`, { status: 'CANCELLED', summary: 'Stopped by user' });
+check('complete(CANCELLED)', done.status === 200 && done.json.data.status === 'CANCELLED' && !!done.json.data.finishedAt, done.json);
+const doneTwice = await asWorker('POST', `/jobs/${jid}/complete`, { status: 'COMPLETED' });
+check('complete twice → 409', doneTwice.status === 409);
+
+// A queued job is picked up by a waiting long-poll as soon as it is created.
+const waitingNext = asWorker('GET', `/workers/${wid}/next?timeoutSec=20`);
+await new Promise((r) => setTimeout(r, 400));
+const tCreate = Date.now();
+const job2 = await call('POST', `/projects/${project.id}/jobs`, {});
+const got2 = await waitingNext;
+check('waiting long-poll receives a new job immediately', got2.json?.data?.job?.id === job2.json.data.id && Date.now() - tCreate < 6000, got2.json);
+const finish2 = await asWorker('POST', `/jobs/${job2.json.data.id}/complete`, { status: 'COMPLETED', summary: 'done' });
+check('complete(COMPLETED)', finish2.json?.data?.status === 'COMPLETED', finish2.json);
+
+const job3 = await call('POST', `/projects/${project.id}/jobs`, {});
+check('cancel queued job → CANCELLED immediately', (await call('POST', `/jobs/${job3.json.data.id}/cancel`)).json?.data?.status === 'CANCELLED');
+const jobList = await call('GET', `/jobs?projectId=${project.id}`);
+check('GET /jobs lists history', jobList.status === 200 && jobList.json.data.length === 3, jobList.json);
+const workers = await call('GET', '/workers');
+check('GET /workers shows the worker online', workers.json?.data?.some((w) => w.id === wid && w.online), workers.json);
+const noToken = process.env.AGENT_API_TOKEN ? await fetch(BASE + `/workers/${wid}/next?timeoutSec=1`) : null;
+if (noToken) check('worker endpoint without token → 401', noToken.status === 401);
+check('DELETE /workers/:id 204 (other)', (await call('DELETE', `/workers/${other.json.data.id}`)).status === 204);
+check('DELETE /workers/:id 204 (idle worker)', (await call('DELETE', `/workers/${wid}`)).status === 204);
 
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);

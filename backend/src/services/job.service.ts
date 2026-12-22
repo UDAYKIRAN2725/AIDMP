@@ -1,0 +1,216 @@
+import type { Job, JobStatus, Prisma, Project, Worker } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { badRequest, conflict, notFound } from '../lib/errors';
+import { eventBus } from '../realtime/event-bus';
+import { waitForEvent } from '../realtime/wait';
+import { logActivity } from './activity.service';
+import { getWorkerOrThrow, isOnline } from './worker.service';
+
+const ACTIVE: JobStatus[] = ['QUEUED', 'RUNNING', 'PAUSED'];
+const jobInclude = {
+  project: { select: { id: true, name: true, description: true, gitRepoUrl: true } },
+  worker: true,
+} satisfies Prisma.JobInclude;
+
+type JobFull = Job & { project: Pick<Project, 'id' | 'name' | 'description' | 'gitRepoUrl'>; worker: Worker | null };
+
+export function toJobDto(j: JobFull) {
+  return {
+    id: j.id,
+    projectId: j.projectId,
+    type: j.type,
+    status: j.status,
+    instructions: j.instructions,
+    pauseRequested: j.pauseRequested,
+    cancelRequested: j.cancelRequested,
+    summary: j.summary,
+    createdAt: j.createdAt,
+    startedAt: j.startedAt,
+    finishedAt: j.finishedAt,
+    project: { id: j.project.id, name: j.project.name },
+    worker: j.worker
+      ? { id: j.worker.id, name: j.worker.name, workspacePath: j.worker.workspacePath, lastSeenAt: j.worker.lastSeenAt, online: isOnline(j.worker) }
+      : null,
+  };
+}
+
+const changed = (j: { id: string; projectId: string }) => eventBus.publish('job.updated', { id: j.id }, j.projectId);
+
+export async function getJob(id: string) {
+  const job = await prisma.job.findUnique({ where: { id }, include: jobInclude });
+  if (!job) throw notFound('Job');
+  return job;
+}
+
+export async function listJobs(params: { projectId?: string; status?: JobStatus; limit?: number }) {
+  const jobs = await prisma.job.findMany({
+    where: { projectId: params.projectId, status: params.status },
+    orderBy: { createdAt: 'desc' },
+    take: params.limit ?? 30,
+    include: jobInclude,
+  });
+  return jobs.map(toJobDto);
+}
+
+// ───────── UI actions ─────────
+
+export async function createJob(projectId: string, input: { type: 'BUILD_PROJECT'; instructions?: string | null }) {
+  const project = await prisma.project.findUnique({ where: { id: projectId }, include: { _count: { select: { documents: true } } } });
+  if (!project) throw notFound('Project');
+  if (input.type === 'BUILD_PROJECT' && project._count.documents === 0) {
+    throw badRequest('Upload the SOW to this project first. The agent builds the project from it.');
+  }
+  const active = await prisma.job.findFirst({ where: { projectId, status: { in: ACTIVE } } });
+  if (active) throw conflict(`This project already has a ${active.status.toLowerCase()} job. Finish or cancel it first.`);
+
+  const job = await prisma.job.create({ data: { projectId, type: input.type, instructions: input.instructions ?? null }, include: jobInclude });
+  await logActivity({ projectId, action: 'job.created', message: 'Queued a project build for the agent', metadata: { jobId: job.id } });
+  eventBus.publish('job.created', { id: job.id }, projectId);
+  return toJobDto(job);
+}
+
+export async function pauseJob(id: string) {
+  const job = await getJob(id);
+  if (job.status === 'PAUSED' || (job.status === 'RUNNING' && job.pauseRequested)) return toJobDto(job);
+  if (job.status !== 'RUNNING') throw conflict(job.status === 'QUEUED' ? 'The job has not started yet. Cancel it instead.' : `A ${job.status.toLowerCase()} job cannot be paused.`);
+  const updated = await prisma.job.update({ where: { id }, data: { pauseRequested: true }, include: jobInclude });
+  await logActivity({ projectId: job.projectId, action: 'job.pause_requested', message: 'Pause requested. The agent stops after its current step.', metadata: { jobId: id } });
+  changed(updated);
+  return toJobDto(updated);
+}
+
+export async function resumeJob(id: string) {
+  const job = await getJob(id);
+  if (job.status !== 'PAUSED' && !(job.status === 'RUNNING' && job.pauseRequested)) throw conflict('The job is not paused.');
+  const updated = await prisma.job.update({ where: { id }, data: { pauseRequested: false, status: 'RUNNING' }, include: jobInclude });
+  await logActivity({ projectId: job.projectId, action: 'job.resumed', message: 'Resumed the build', metadata: { jobId: id } });
+  changed(updated);
+  return toJobDto(updated);
+}
+
+export async function cancelJob(id: string) {
+  const job = await getJob(id);
+  if (!ACTIVE.includes(job.status)) throw conflict(`The job is already ${job.status.toLowerCase()}.`);
+  // Nobody is listening if the job is still queued or its agent session is offline: finish it right away.
+  const nobodyListening = job.status === 'QUEUED' || !job.worker || !isOnline(job.worker);
+  const data: Prisma.JobUpdateInput = nobodyListening
+    ? { status: 'CANCELLED', finishedAt: new Date(), pauseRequested: false }
+    : { cancelRequested: true, pauseRequested: false }; // the agent sees this at its next checkpoint and stops
+  const updated = await prisma.job.update({ where: { id }, data, include: jobInclude });
+  await logActivity({
+    projectId: job.projectId,
+    action: nobodyListening ? 'job.cancelled' : 'job.cancel_requested',
+    message: nobodyListening ? 'Cancelled the build' : 'Stop requested. The agent stops at its next checkpoint.',
+    metadata: { jobId: id },
+  });
+  changed(updated);
+  return toJobDto(updated);
+}
+
+/** Hands a stuck job (worker gone offline) back to the queue so another session can pick it up. */
+export async function requeueJob(id: string) {
+  const job = await getJob(id);
+  if (job.status !== 'RUNNING' && job.status !== 'PAUSED') throw conflict('Only a running or paused job can be requeued.');
+  if (job.worker && isOnline(job.worker)) throw conflict('The agent session is still connected. Pause or cancel the job instead.');
+  const updated = await prisma.job.update({
+    where: { id },
+    data: { status: 'QUEUED', workerId: null, pauseRequested: false, cancelRequested: false, startedAt: null },
+    include: jobInclude,
+  });
+  await logActivity({ projectId: job.projectId, action: 'job.requeued', message: 'Requeued the build because the agent session went offline', metadata: { jobId: id } });
+  eventBus.publish('job.created', { id }, job.projectId);
+  return toJobDto(updated);
+}
+
+// ───────── Agent (worker) actions ─────────
+
+async function tryClaim(workerId: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const next = await prisma.job.findFirst({ where: { status: 'QUEUED', cancelRequested: false }, orderBy: { createdAt: 'asc' } });
+    if (!next) return null;
+    // Conditional update: if another worker claimed it first, count is 0 and we try the next one.
+    const { count } = await prisma.job.updateMany({ where: { id: next.id, status: 'QUEUED' }, data: { status: 'RUNNING', workerId, startedAt: new Date() } });
+    if (count === 1) return getJob(next.id);
+  }
+  return null;
+}
+
+function jobForWorker(job: JobFull, resumed: boolean) {
+  return {
+    resumed,
+    job: {
+      id: job.id,
+      type: job.type,
+      status: job.status,
+      instructions: job.instructions,
+      project: job.project,
+    },
+  };
+}
+
+/** Long-poll: returns the worker's unfinished job, or claims the oldest queued one, or `null` after the timeout. */
+export async function claimNextJob(workerId: string, timeoutSec: number, signal: AbortSignal) {
+  const worker = await getWorkerOrThrow(workerId);
+  const mine = await prisma.job.findFirst({ where: { workerId, status: { in: ['RUNNING', 'PAUSED'] } }, include: jobInclude });
+  if (mine) return jobForWorker(mine, true);
+
+  const deadline = Date.now() + timeoutSec * 1000;
+  for (;;) {
+    const claimed = await tryClaim(workerId);
+    if (claimed) {
+      await logActivity({ projectId: claimed.projectId, actorType: 'AGENT', actorName: worker.name, action: 'job.started', message: `${worker.name} picked up the build`, metadata: { jobId: claimed.id } });
+      changed(claimed);
+      return jobForWorker(claimed, false);
+    }
+    const left = deadline - Date.now();
+    if (left <= 0 || signal.aborted) return { resumed: false, job: null };
+    // Wake on new/changed jobs; also re-check every 5 s in case an event was missed.
+    await waitForEvent((e) => e.type === 'job.created' || e.type === 'job.updated', Math.min(left, 5000), signal);
+  }
+}
+
+/**
+ * The agent calls this between tasks. It tells the agent to continue, to stop, or (while paused) blocks up to
+ * `timeoutSec` and reports `paused` so the agent calls again.
+ */
+export async function checkpoint(id: string, workerId: string | undefined, timeoutSec: number, signal: AbortSignal) {
+  const deadline = Date.now() + timeoutSec * 1000;
+  for (;;) {
+    let job = await getJob(id);
+    if (workerId && job.workerId && job.workerId !== workerId) return { action: 'stop' as const, reason: 'This job is assigned to another agent session.' };
+    if (!ACTIVE.includes(job.status)) return { action: 'stop' as const, reason: `The job is ${job.status.toLowerCase()}.` };
+    if (job.cancelRequested) return { action: 'stop' as const, reason: 'The user asked to stop this job.' };
+
+    if (job.pauseRequested && job.status === 'RUNNING') {
+      job = (await prisma.job.update({ where: { id }, data: { status: 'PAUSED' }, include: jobInclude })) as JobFull;
+      await logActivity({ projectId: job.projectId, action: 'job.paused', message: 'The build is paused', metadata: { jobId: id } });
+      changed(job);
+    }
+    if (job.status !== 'PAUSED') return { action: 'continue' as const, instructions: job.instructions };
+
+    const left = deadline - Date.now();
+    if (left <= 0 || signal.aborted) return { action: 'paused' as const, message: 'The user paused this job. Do nothing; call aidmp_job_checkpoint again.' };
+    await waitForEvent((e) => e.type === 'job.updated' && (e.payload as { id: string }).id === id, Math.min(left, 5000), signal);
+  }
+}
+
+export async function completeJob(id: string, workerId: string | undefined, input: { status: 'COMPLETED' | 'FAILED' | 'CANCELLED'; summary?: string | null }) {
+  const job = await getJob(id);
+  if (!ACTIVE.includes(job.status) || job.status === 'QUEUED') throw conflict(`The job is already ${job.status.toLowerCase()}.`);
+  if (workerId && job.workerId && job.workerId !== workerId) throw conflict('This job is assigned to another agent session.');
+  const updated = await prisma.job.update({
+    where: { id },
+    data: { status: input.status, summary: input.summary ?? null, finishedAt: new Date(), pauseRequested: false, cancelRequested: false },
+    include: jobInclude,
+  });
+  await logActivity({
+    projectId: job.projectId,
+    actorType: 'AGENT',
+    actorName: job.worker?.name ?? 'Agent',
+    action: `job.${input.status.toLowerCase()}`,
+    message: `Build ${input.status.toLowerCase()}${input.summary ? `: ${input.summary.slice(0, 200)}` : ''}`,
+    metadata: { jobId: id },
+  });
+  changed(updated);
+  return toJobDto(updated);
+}

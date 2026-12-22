@@ -1,4 +1,6 @@
 import type {
+  Job,
+  Worker,
   ApprovalRequest,
   AgentDetail,
   AgentSummary,
@@ -89,6 +91,20 @@ export const errorsApi = {
   list: (q?: { projectId?: string; severity?: string; resolved?: boolean; search?: string }) => api.get<ErrorLog[]>('/errors', q),
   update: (id: string, input: { resolved?: boolean; severity?: string }) => api.patch<ErrorLog>(`/errors/${id}`, input),
   remove: (id: string) => api.delete(`/errors/${id}`),
+};
+
+export const jobsApi = {
+  list: (q?: { projectId?: string; status?: string; limit?: number }) => api.get<Job[]>('/jobs', q),
+  start: (projectId: string, instructions?: string) => api.post<Job>(`/projects/${projectId}/jobs`, { type: 'BUILD_PROJECT', instructions: instructions || null }),
+  pause: (id: string) => api.post<Job>(`/jobs/${id}/pause`),
+  resume: (id: string) => api.post<Job>(`/jobs/${id}/resume`),
+  cancel: (id: string) => api.post<Job>(`/jobs/${id}/cancel`),
+  requeue: (id: string) => api.post<Job>(`/jobs/${id}/requeue`),
+};
+
+export const workersApi = {
+  list: () => api.get<Worker[]>('/workers'),
+  remove: (id: string) => api.delete(`/workers/${id}`),
 };
 
 export const approvalsApi = {

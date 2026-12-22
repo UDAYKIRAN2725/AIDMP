@@ -5,6 +5,9 @@ import * as agent from '../controllers/agent.controller';
 import * as quality from '../controllers/quality.controller';
 import * as dashboard from '../controllers/dashboard.controller';
 import * as ops from '../controllers/agent-ops.controller';
+import * as jobCtl from '../controllers/job.controller';
+import { workerHeartbeat } from '../middleware/worker-heartbeat';
+import { checkpointQuery, completeJobSchema, createJobSchema, listJobsQuery, nextJobQuery, registerWorkerSchema } from '../validation/job.validation';
 import { requireAgentToken } from '../middleware/agent-auth';
 import { upload } from '../middleware/upload';
 import {
@@ -36,6 +39,7 @@ import {
 } from '../validation/quality.validation';
 
 export const api = Router();
+api.use(workerHeartbeat);
 
 api.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 
@@ -98,6 +102,23 @@ api.get('/approvals/:id', validate({ params: idParams }), ops.getApproval);
 api.get('/approvals/:id/wait', validate({ params: idParams, query: waitQuery }), ops.waitApproval);
 api.post('/approvals/:id/respond', validate({ params: idParams, body: respondApprovalSchema }), ops.respondApproval);
 api.post('/approvals/:id/cancel', requireAgentToken, validate({ params: idParams, body: cancelApprovalSchema }), ops.cancelApproval);
+
+// ───────── Jobs and workers (UI-driven development) ─────────
+// UI starts and controls jobs; an agent session (worker) registers, long-polls for work and checks in between tasks.
+api.get('/jobs', validate({ query: listJobsQuery }), jobCtl.list);
+api.post('/projects/:id/jobs', validate({ params: idParams, body: createJobSchema }), jobCtl.create);
+api.get('/jobs/:id', validate({ params: idParams }), jobCtl.get);
+api.post('/jobs/:id/pause', validate({ params: idParams }), jobCtl.pause);
+api.post('/jobs/:id/resume', validate({ params: idParams }), jobCtl.resume);
+api.post('/jobs/:id/cancel', validate({ params: idParams }), jobCtl.cancel);
+api.post('/jobs/:id/requeue', validate({ params: idParams }), jobCtl.requeue);
+api.get('/workers', jobCtl.listWorkers);
+api.delete('/workers/:id', validate({ params: idParams }), jobCtl.removeWorker);
+
+api.post('/workers/register', requireAgentToken, validate({ body: registerWorkerSchema }), jobCtl.registerWorker);
+api.get('/workers/:id/next', requireAgentToken, validate({ params: idParams, query: nextJobQuery }), jobCtl.nextJob);
+api.get('/jobs/:id/checkpoint', requireAgentToken, validate({ params: idParams, query: checkpointQuery }), jobCtl.checkpoint);
+api.post('/jobs/:id/complete', requireAgentToken, validate({ params: idParams, body: completeJobSchema }), jobCtl.complete);
 
 // Errors
 api.get('/errors', validate({ query: listErrorsQuery }), quality.listErrors);

@@ -34,6 +34,15 @@ export const prStatusTone: Record<PullRequestStatus, Tone> = { DRAFT: 'gray', OP
 
 export const mergeStatusTone: Record<MergeStatus, Tone> = { PENDING: 'amber', CLEAN: 'green', CONFLICTS: 'red', MERGED: 'violet' };
 
+export const jobStatusTone: Record<'QUEUED' | 'RUNNING' | 'PAUSED' | 'COMPLETED' | 'FAILED' | 'CANCELLED', Tone> = {
+  QUEUED: 'amber',
+  RUNNING: 'blue',
+  PAUSED: 'violet',
+  COMPLETED: 'green',
+  FAILED: 'red',
+  CANCELLED: 'gray',
+};
+
 export const toneDot: Record<Tone, string> = {
   gray: 'bg-zinc-500',
   blue: 'bg-sky-400',
