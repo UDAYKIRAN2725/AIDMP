@@ -6,6 +6,8 @@ import * as executions from '../services/execution.service';
 import { reportActivity } from '../services/git.service';
 import { getProjectContext } from '../services/context.service';
 import * as profiles from '../services/profile.service';
+import * as settings from '../services/settings.service';
+import * as notes from '../services/note.service';
 import { getCurrentUser } from '../services/user.service';
 import { extractDocumentText } from '../services/sow.service';
 import { createTasksBulk } from '../services/task.service';
@@ -73,4 +75,23 @@ export const saveProfileByUser = asyncHandler(async (req, res) => {
 export const saveProfileByAgent = asyncHandler(async (req, res) => {
   const { jobId, ...input } = req.body;
   res.status(201).json({ data: await profiles.saveProfile(req.params.id, input, { jobId, actorType: 'AGENT', actorName: 'Agent' }) });
+});
+
+// Project settings
+export const getSettings = asyncHandler(async (req, res) => {
+  res.json({ data: await settings.getSettings(req.params.id) });
+});
+export const saveSettings = asyncHandler(async (req, res) => {
+  res.json({ data: await settings.saveSettings(req.params.id, req.body) });
+});
+
+// Notes between the user and the agent
+export const listNotes = asyncHandler(async (req, res) => {
+  res.json({ data: await notes.listNotes({ projectId: req.params.id, ...getQuery<{ taskId?: string; limit?: number }>(req) }) });
+});
+export const createNote = asyncHandler(async (req, res) => {
+  res.status(201).json({ data: await notes.createUserNote(req.params.id, req.body) });
+});
+export const createAgentNote = asyncHandler(async (req, res) => {
+  res.status(201).json({ data: await notes.createAgentNote(req.params.id, req.body) });
 });

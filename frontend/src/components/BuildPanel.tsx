@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bug, Check, Copy, ExternalLink, GitBranch, Lightbulb, Pause, Play, PlugZap, RotateCcw, Rocket, ScanSearch, Square } from 'lucide-react';
+import { Bug, Check, Copy, ExternalLink, GitBranch, Lightbulb, Pause, Play, PlugZap, RotateCcw, Rocket, ScanSearch, Settings2, Square } from 'lucide-react';
 import type { Job, JobType, ProjectDetail } from '@aidmp/shared';
-import { jobsApi, workersApi } from '../api/endpoints';
+import { jobsApi, projectsApi, tasksApi, workersApi } from '../api/endpoints';
+import { AgentSettingsModal } from './AgentSettingsModal';
+import { NotesThread } from './NotesThread';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Modal } from './ui/Modal';
-import { Card, Field } from './ui/Misc';
+import { Card, Field, ProgressBar } from './ui/Misc';
 import { useToast } from './ui/Toast';
 import { cn, formatDateTime, timeAgo, titleCase } from '../lib/format';
 import { jobStatusTone } from '../lib/status';
@@ -69,6 +71,57 @@ function compareUrl(repoUrl: string | null, branch: string | null) {
   return null;
 }
 
+/** What the agent is doing right now: overall progress, the tasks in flight, and the latest activity. Refreshes every 3 seconds. */
+function LiveView({ project }: { project: ProjectDetail }) {
+  const working = useQuery({
+    queryKey: ['live-tasks', project.id],
+    queryFn: () => tasksApi.list({ projectId: project.id, status: 'IN_PROGRESS' }),
+    refetchInterval: 3_000,
+  });
+  const activity = useQuery({
+    queryKey: ['project-activity', project.id, 'live'],
+    queryFn: () => projectsApi.activities(project.id, 6),
+    refetchInterval: 3_000,
+  });
+
+  return (
+    <div className="space-y-3 rounded-md border border-line bg-surface-0 p-3">
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-2xs text-zinc-500">
+          <span>
+            {project.doneTaskCount}/{project.taskCount} tasks done
+          </span>
+          <span className="tabular-nums">{project.progress}%</span>
+        </div>
+        <ProgressBar value={project.progress} />
+      </div>
+      {(working.data?.length ?? 0) > 0 && (
+        <div className="space-y-1">
+          {working.data!.map((t) => (
+            <div key={t.id} className="flex items-center gap-2 text-xs text-zinc-300">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+              <span className="font-mono text-2xs text-zinc-500">#{t.number}</span>
+              <span className="truncate">{t.title}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(activity.data?.length ?? 0) > 0 && (
+        <ul className="space-y-1 border-t border-line pt-2">
+          {activity.data!.map((a) => (
+            <li key={a.id} className="flex gap-2 text-2xs text-zinc-400">
+              <span className="w-12 shrink-0 text-zinc-600">{timeAgo(a.createdAt)}</span>
+              <span className="min-w-0 flex-1 truncate" title={a.message}>
+                {a.message}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Controls the agent from the UI: start, pause, resume and stop work, and see which agent session is connected. */
 export function BuildPanel({ project }: { project: ProjectDetail }) {
   const qc = useQueryClient();
@@ -78,6 +131,7 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
   const [notes, setNotes] = useState('');
   const [confirmStop, setConfirmStop] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const jobs = useQuery({ queryKey: ['jobs', project.id], queryFn: () => jobsApi.list({ projectId: project.id, limit: 6 }), refetchInterval: 3_000 });
   const workers = useQuery({ queryKey: ['workers'], queryFn: workersApi.list, refetchInterval: 5_000 });
@@ -144,7 +198,15 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
   const m = modal ? MODAL[modal] : null;
 
   return (
-    <Card title="Agent work">
+    <Card
+      title="Agent work"
+      action={
+        <Button size="sm" variant="ghost" onClick={() => setShowSettings(true)}>
+          <Settings2 className="h-3.5 w-3.5" /> Settings
+        </Button>
+      }
+    >
+      {showSettings && <AgentSettingsModal project={project} onClose={() => setShowSettings(false)} />}
       <div className="space-y-4">
         {/* Which agent sessions are connected */}
         {online.length > 0 ? (
@@ -227,6 +289,16 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
             </p>
             {actions}
           </div>
+        )}
+
+        {active && (
+          <>
+            {active.status !== 'QUEUED' && <LiveView project={project} />}
+            <div>
+              <div className="mb-1.5 text-2xs font-medium uppercase tracking-wide text-zinc-500">Message the agent</div>
+              <NotesThread projectId={project.id} compact placeholder="Steer the agent, for example: use the existing logger. It reads this at its next checkpoint." />
+            </div>
+          </>
         )}
 
         {history.length > 0 && (

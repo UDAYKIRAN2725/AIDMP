@@ -21,6 +21,11 @@ import {
   reportGitSchema,
   respondApprovalSchema,
   saveProfileSchema,
+  saveSettingsSchema,
+  createNoteSchema,
+  agentNoteSchema,
+  listNotesQuery,
+  activitiesQuery,
   startExecutionSchema,
   waitQuery,
 } from '../validation/agent-ops.validation';
@@ -56,7 +61,7 @@ api.post('/projects', upload.single('sow'), project.create);
 api.get('/projects/:id', validate({ params: idParams }), project.get);
 api.patch('/projects/:id', validate({ params: idParams, body: updateProjectSchema }), project.update);
 api.delete('/projects/:id', validate({ params: idParams }), project.remove);
-api.get('/projects/:id/activities', validate({ params: idParams }), project.activities);
+api.get('/projects/:id/activities', validate({ params: idParams, query: activitiesQuery }), project.activities);
 
 // Documents
 api.get('/projects/:id/documents', validate({ params: idParams }), project.listDocuments);
@@ -89,6 +94,11 @@ api.post('/tests/executions', validate({ body: createTestSchema }), quality.crea
 // ───────── Agent integration (used by the AIDMP MCP server / Kiro plugin) ─────────
 // Agent-only writes are protected by AGENT_API_TOKEN when it is set. Responding to approvals is a UI action.
 api.get('/projects/:id/context', validate({ params: idParams }), ops.projectContext);
+api.get('/projects/:id/settings', validate({ params: idParams }), ops.getSettings);
+api.put('/projects/:id/settings', validate({ params: idParams, body: saveSettingsSchema }), ops.saveSettings);
+api.get('/projects/:id/notes', validate({ params: idParams, query: listNotesQuery }), ops.listNotes);
+api.post('/projects/:id/notes', validate({ params: idParams, body: createNoteSchema }), ops.createNote);
+api.post('/projects/:id/notes/agent', requireAgentToken, validate({ params: idParams, body: agentNoteSchema }), ops.createAgentNote);
 api.get('/projects/:id/profile', validate({ params: idParams }), ops.getProfile);
 api.put('/projects/:id/profile', validate({ params: idParams, body: saveProfileSchema }), ops.saveProfileByUser);
 api.post('/projects/:id/profile', requireAgentToken, validate({ params: idParams, body: saveProfileSchema }), ops.saveProfileByAgent);

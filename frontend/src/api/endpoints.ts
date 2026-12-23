@@ -1,4 +1,6 @@
 import type {
+  Note,
+  ProjectSettings,
   ProjectProfile,
   Job,
   Worker,
@@ -55,7 +57,7 @@ export const projectsApi = {
   },
   update: (id: string, input: Partial<ProjectInput>) => api.patch<ProjectDetail>(`/projects/${id}`, input),
   remove: (id: string) => api.delete(`/projects/${id}`),
-  activities: (id: string) => api.get<ProjectActivity[]>(`/projects/${id}/activities`),
+  activities: (id: string, limit?: number) => api.get<ProjectActivity[]>(`/projects/${id}/activities`, { limit }),
   uploadDocument: (id: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -119,6 +121,26 @@ export interface ProfileInput {
 export const profileApi = {
   get: (projectId: string) => api.get<ProjectProfile | null>(`/projects/${projectId}/profile`),
   save: (projectId: string, input: ProfileInput) => api.put<ProjectProfile>(`/projects/${projectId}/profile`, input),
+};
+
+export interface SettingsInput {
+  autonomy?: string;
+  maxFixAttempts?: number;
+  featureBranchPrefix?: string;
+  bugfixBranchPrefix?: string;
+  baseBranch?: string | null;
+  guidelines?: string | null;
+}
+
+export const settingsApi = {
+  get: (projectId: string) => api.get<ProjectSettings>(`/projects/${projectId}/settings`),
+  save: (projectId: string, input: SettingsInput) => api.put<ProjectSettings>(`/projects/${projectId}/settings`, input),
+};
+
+export const notesApi = {
+  list: (projectId: string, taskId?: string) => api.get<Note[]>(`/projects/${projectId}/notes`, { taskId }),
+  create: (projectId: string, input: { body: string; taskId?: string | null }) =>
+    api.post<Note>(`/projects/${projectId}/notes`, { body: input.body, taskId: input.taskId ?? null }),
 };
 
 export const workersApi = {

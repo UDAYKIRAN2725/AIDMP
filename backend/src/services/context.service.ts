@@ -24,6 +24,7 @@ export async function getProjectContext(projectId: string) {
     },
     kind: project.kind,
     profile: project.profile,
+    settings: project.settings,
     documents: project.documents,
     tasks: tasks.map((t) => ({
       id: t.id,

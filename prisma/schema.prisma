@@ -29,6 +29,14 @@ enum TaskStatus {
   TESTING
   DONE
   FAILED
+  SKIPPED // the user decided this task will not be done; it does not count towards progress
+}
+
+/// How much the agent decides on its own.
+enum AutonomyLevel {
+  CAUTIOUS  // also asks for a human check after every task
+  STANDARD  // asks for plan approval, real ambiguity, repeated failures, credentials and pushes
+  HANDS_OFF // decides minor choices itself; still asks for the plan, credentials, destructive actions and pushes
 }
 
 enum Priority {
@@ -158,6 +166,8 @@ model Project {
   approvals      ApprovalRequest[]
   jobs           Job[]
   profile        ProjectProfile?
+  settings       ProjectSettings?
+  notes          Note[]
 
   @@unique([name, ownerId])
   @@index([status])
@@ -209,6 +219,7 @@ model Task {
   errorLogs    ErrorLog[]
   gitActivity  GitActivity[]
   approvals    ApprovalRequest[]
+  notes        Note[]
 
   @@index([projectId, status])
   @@index([assigneeId])
@@ -402,6 +413,48 @@ enum JobStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+/// Per-project rules the user sets in the UI. Missing row = defaults. The agent reads these with the project context.
+model ProjectSettings {
+  id                  String        @id @default(uuid()) @db.Uuid
+  projectId           String        @unique @db.Uuid
+  autonomy            AutonomyLevel @default(STANDARD)
+  /// How many times the agent tries to fix a failing task before it asks the user.
+  maxFixAttempts      Int           @default(2)
+  featureBranchPrefix String        @default("feature")
+  bugfixBranchPrefix  String        @default("fix")
+  /// Branch new work starts from. Empty = the repository's default branch.
+  baseBranch          String?
+  /// Standing instructions for the agent on this project, e.g. "use pnpm; never touch /legacy".
+  guidelines          String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_settings")
+}
+
+/// A message between the user and the agent, on a task or on the whole project.
+/// User notes are delivered to the agent at its next job checkpoint (deliveredAt records when).
+model Note {
+  id          String    @id @default(uuid()) @db.Uuid
+  projectId   String    @db.Uuid
+  taskId      String?   @db.Uuid
+  authorType  ActorType
+  authorName  String
+  body        String
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([taskId, createdAt])
+  @@index([projectId, authorType, deliveredAt])
+  @@map("notes")
 }
 
 /// What the agent learned about an existing codebase. Written by an ANALYZE_REPO job, editable by the user,

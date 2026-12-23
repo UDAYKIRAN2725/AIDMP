@@ -20,6 +20,7 @@ export const taskStatusTone: Record<TaskStatus, Tone> = {
   TESTING: 'amber',
   DONE: 'green',
   FAILED: 'red',
+  SKIPPED: 'gray',
 };
 
 export const priorityTone: Record<Priority, Tone> = { LOW: 'gray', MEDIUM: 'blue', HIGH: 'amber', CRITICAL: 'red' };

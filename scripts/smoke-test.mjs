@@ -406,6 +406,76 @@ check('text-only plan still approves (agent creates tasks)', legacyOk.status ===
 await call('DELETE', `/workers/${w2.json.data.id}`);
 await call('DELETE', `/projects/${ex.id}`);
 
+console.log('\nAgent settings, notes, skipped tasks');
+const p3Res = await call('POST', '/projects', { name: `${unique} Control`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/control' });
+const p3 = p3Res.json.data;
+const defaults = await call('GET', `/projects/${p3.id}/settings`);
+check('default settings', defaults.json?.data?.autonomy === 'STANDARD' && defaults.json.data.maxFixAttempts === 2 && defaults.json.data.featureBranchPrefix === 'feature' && defaults.json.data.bugfixBranchPrefix === 'fix', defaults.json);
+check('project detail includes settings', p3.settings?.autonomy === 'STANDARD', p3.settings);
+check('retry limit above 5 → 400', (await call('PUT', `/projects/${p3.id}/settings`, { maxFixAttempts: 9 })).status === 400);
+check('branch prefix with spaces → 400', (await call('PUT', `/projects/${p3.id}/settings`, { featureBranchPrefix: 'My Prefix!' })).status === 400);
+check('base branch with ".." → 400', (await call('PUT', `/projects/${p3.id}/settings`, { baseBranch: 'a..b' })).status === 400);
+check('invalid autonomy → 400', (await call('PUT', `/projects/${p3.id}/settings`, { autonomy: 'YOLO' })).status === 400);
+const saved3 = await call('PUT', `/projects/${p3.id}/settings`, { autonomy: 'HANDS_OFF', maxFixAttempts: 3, featureBranchPrefix: 'Team/Feat', baseBranch: 'develop', guidelines: 'Use pnpm. Never touch /legacy.' });
+check('save settings', saved3.status === 200 && saved3.json.data.autonomy === 'HANDS_OFF' && saved3.json.data.maxFixAttempts === 3 && saved3.json.data.featureBranchPrefix === 'team/feat' && saved3.json.data.baseBranch === 'develop' && saved3.json.data.bugfixBranchPrefix === 'fix', saved3.json);
+const clearBase = await call('PUT', `/projects/${p3.id}/settings`, { baseBranch: '' });
+check('empty base branch clears it', clearBase.json?.data?.baseBranch === null && clearBase.json.data.autonomy === 'HANDS_OFF', clearBase.json);
+check('context carries settings and guidelines', (await call('GET', `/projects/${p3.id}/context`)).json?.data?.settings?.guidelines === 'Use pnpm. Never touch /legacy.');
+
+const w3 = await call('POST', '/workers/register', { name: `${unique} P3`, workspacePath: '/tmp/ws-p3' });
+const wid3 = w3.json.data.id;
+const f3 = await call('POST', `/projects/${p3.id}/jobs`, { type: 'FEATURE', title: 'Add search', instructions: 'Full text search' });
+check('branch uses the configured prefix', /^team\/feat\/add-search-[0-9a-f]{6}$/.test(f3.json?.data?.branchName), f3.json);
+const claim3 = await callAs(wid3, 'GET', `/workers/${wid3}/next?timeoutSec=5`);
+check('next_job carries the project settings', claim3.json?.data?.settings?.autonomy === 'HANDS_OFF' && claim3.json.data.settings.maxFixAttempts === 3, claim3.json?.data?.settings);
+const jid3 = f3.json.data.id;
+
+const t3a = await call('POST', '/tasks', { projectId: p3.id, title: 'Task A', status: 'TODO' });
+const t3b = await call('POST', '/tasks', { projectId: p3.id, title: 'Task B', status: 'TODO' });
+check('empty note → 400', (await call('POST', `/projects/${p3.id}/notes`, { body: '   ' })).status === 400);
+check('note on a task of another project → 400', (await call('POST', `/projects/${p3.id}/notes`, { body: 'x', taskId: t2.json.data.id })).status === 400);
+const n1 = await call('POST', `/projects/${p3.id}/notes`, { body: 'Please use the existing logger' });
+const n2 = await call('POST', `/projects/${p3.id}/notes`, { body: 'Retry this one, the env var is now set', taskId: t3a.json.data.id });
+check('user notes created (project and task)', n1.status === 201 && n1.json.data.authorType === 'USER' && n1.json.data.deliveredAt === null && n2.json.data.task?.number === t3a.json.data.number, [n1.json, n2.json]);
+const cpN = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+check('checkpoint delivers the new notes', cpN.json?.data?.action === 'continue' && cpN.json.data.newNotes?.length === 2 && cpN.json.data.newNotes[1].taskNumber === t3a.json.data.number && cpN.json.data.settings?.autonomy === 'HANDS_OFF', cpN.json);
+const cpN2 = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+check('delivered notes are not delivered twice', cpN2.json?.data?.newNotes?.length === 0, cpN2.json);
+const thread = await call('GET', `/projects/${p3.id}/notes`);
+check('thread lists notes with deliveredAt set', thread.json?.data?.length === 2 && thread.json.data.every((n) => n.deliveredAt), thread.json);
+check('thread filtered by task', (await call('GET', `/projects/${p3.id}/notes?taskId=${t3a.json.data.id}`)).json?.data?.length === 1);
+const agentNote = await callAs(wid3, 'POST', `/projects/${p3.id}/notes/agent`, { body: 'Done, using the logger', taskId: t3a.json.data.id, actorName: 'Kiro' });
+check('agent reply note → 201 AGENT', agentNote.status === 201 && agentNote.json.data.authorType === 'AGENT' && agentNote.json.data.authorName === 'Kiro', agentNote.json);
+const cpN3 = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+check('agent notes are not delivered back to the agent', cpN3.json?.data?.newNotes?.length === 0, cpN3.json);
+
+// Notes written while the job is paused wait until it resumes.
+await call('POST', `/jobs/${jid3}/pause`);
+const cpPause = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+await call('POST', `/projects/${p3.id}/notes`, { body: 'Wait, also add a test' });
+const cpPause2 = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+check('notes are held back while paused', cpPause.json?.data?.action === 'paused' && cpPause2.json?.data?.action === 'paused' && !cpPause2.json.data.newNotes);
+await call('POST', `/jobs/${jid3}/resume`);
+const cpResume = await callAs(wid3, 'GET', `/jobs/${jid3}/checkpoint?timeoutSec=1`);
+check('held note is delivered after resume', cpResume.json?.data?.newNotes?.length === 1 && cpResume.json.data.newNotes[0].body === 'Wait, also add a test', cpResume.json);
+
+// Skipping a task.
+const skip = await call('PATCH', `/tasks/${t3b.json.data.id}`, { status: 'SKIPPED' });
+check('task can be skipped', skip.status === 200 && skip.json.data.status === 'SKIPPED', skip.json);
+await call('PATCH', `/tasks/${t3a.json.data.id}`, { status: 'DONE' });
+const p3After = await call('GET', `/projects/${p3.id}`);
+check('skipped tasks do not count towards progress', p3After.json?.data?.taskCount === 1 && p3After.json.data.progress === 100 && p3After.json.data.taskBreakdown.SKIPPED === 1, p3After.json?.data);
+const dashP3 = await call('GET', `/dashboard/stats?projectId=${p3.id}`);
+check('dashboard progress ignores skipped tasks', dashP3.json?.data?.projectProgress?.[0]?.progress === 100 && dashP3.json.data.taskStatusBreakdown.SKIPPED === 1, dashP3.json?.data?.projectProgress);
+const retry = await call('PATCH', `/tasks/${t3b.json.data.id}`, { status: 'TODO' });
+check('skipped task can be retried (back to TODO)', retry.json?.data?.status === 'TODO');
+const acts = await call('GET', `/projects/${p3.id}/activities?limit=3`);
+check('activities respect ?limit', acts.status === 200 && acts.json.data.length === 3, acts.json?.data?.length);
+
+await callAs(wid3, 'POST', `/jobs/${jid3}/complete`, { status: 'COMPLETED', summary: 'ok' });
+await call('DELETE', `/workers/${wid3}`);
+await call('DELETE', `/projects/${p3.id}`);
+
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);
 const t2After = await call('GET', `/tasks/${t2.json.data.id}`);

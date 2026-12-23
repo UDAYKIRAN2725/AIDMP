@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Columns3, Link2, Plus, Search, Table2, Trash2 } from 'lucide-react';
+import { Columns3, Link2, Plus, RotateCcw, Search, SkipForward, Table2, Trash2 } from 'lucide-react';
 import { PRIORITIES, TASK_STATUSES, type Task, type TaskStatus } from '@aidmp/shared';
 import { agentsApi, tasksApi, type TaskInput } from '../api/endpoints';
 import { TaskFormModal } from '../components/tasks/TaskFormModal';
@@ -319,9 +319,21 @@ function TaskTable({
                 <DueDate iso={t.dueDate} done={t.status === 'DONE'} />
               </td>
               <td className="td">
-                <button onClick={() => onDelete(t)} className="rounded p-1 text-zinc-600 opacity-0 hover:text-rose-400 group-hover:opacity-100" aria-label="Delete task">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center justify-end gap-1">
+                  {(t.status === 'FAILED' || t.status === 'SKIPPED') && (
+                    <button onClick={() => onStatus(t, 'TODO')} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-2xs text-zinc-300 hover:border-line-strong" title="Put the task back in the queue">
+                      <RotateCcw className="h-3 w-3" /> Retry
+                    </button>
+                  )}
+                  {t.status === 'FAILED' && (
+                    <button onClick={() => onStatus(t, 'SKIPPED')} className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-2xs text-zinc-300 hover:border-line-strong" title="Don't do this task">
+                      <SkipForward className="h-3 w-3" /> Skip
+                    </button>
+                  )}
+                  <button onClick={() => onDelete(t)} className="rounded p-1 text-zinc-600 opacity-0 hover:text-rose-400 group-hover:opacity-100" aria-label="Delete task">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </td>
             </tr>
           ))}

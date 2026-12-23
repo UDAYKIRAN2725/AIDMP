@@ -48,7 +48,7 @@ Project body: `name` (required), `description`, `status` (`PLANNING`, `READY`, `
 | PATCH | `/tasks/:id` | Partial. `dependsOnIds` replaces the whole dependency set. |
 | DELETE | `/tasks/:id` | |
 
-Task body: `title`, `description`, `acceptanceCriteria`, `status` (`BACKLOG`, `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `TESTING`, `DONE`, `FAILED`), `priority` (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), `assigneeId` (agent id or null), `dueDate`, `dependsOnIds[]`. Dependencies must be tasks in the same project. Self-dependencies and cycles are rejected with 400.
+Task body: `title`, `description`, `acceptanceCriteria`, `status` (`BACKLOG`, `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `TESTING`, `DONE`, `FAILED`, `SKIPPED`), `priority` (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`), `assigneeId` (agent id or null), `dueDate`, `dependsOnIds[]`. Dependencies must be tasks in the same project. Self-dependencies and cycles are rejected with 400.
 
 ## Agents
 
@@ -98,8 +98,27 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 | DELETE | `/workers/:id` | Remove a session. Refused (409) while it has an active job. |
 | POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. |
 | GET 🔒 | `/workers/:id/next?timeoutSec=50` | Long-poll (max 55 s). Returns `{ job, resumed }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker. |
-| GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. |
+| GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue, settings, newNotes }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. `newNotes` are the user's notes written since the last checkpoint (each is delivered once). Notes and settings changes wait while the job is paused. |
 | POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary?, prUrl? }`. `prUrl` (http/https) is the pull request an agent opened for a feature or bugfix. |
+
+### Agent settings and notes (steering from the UI)
+
+**Settings** are per-project rules the agent follows. A project without saved settings uses the defaults. The agent receives them in `GET /workers/:id/next`, in every `continue` checkpoint, and in `GET /projects/:id/context`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/projects/:id/settings` | `{ autonomy, maxFixAttempts, featureBranchPrefix, bugfixBranchPrefix, baseBranch, guidelines }` with defaults applied |
+| PUT | `/projects/:id/settings` | Partial update. `autonomy`: `CAUTIOUS`, `STANDARD` (default) or `HANDS_OFF`. `maxFixAttempts`: 1 to 5 (default 2). Prefixes: lowercase letters, numbers, `.`, `-`, `_` and `/` (defaults `feature` and `fix`); new feature and bugfix jobs use them for the branch name. `baseBranch`: a valid branch name, or `""` to clear. `guidelines`: standing instructions, up to 5000 characters. |
+
+**Notes** are messages between the user and the agent, on a task or on the whole project. A user note reaches the agent at its next job checkpoint, exactly once.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/projects/:id/notes?taskId=&limit=` | The thread, oldest first. User notes show `deliveredAt` once the agent has them. |
+| POST | `/projects/:id/notes` | UI: `{ body, taskId? }`. The task must belong to the project. |
+| POST 🔒 | `/projects/:id/notes/agent` | Agent reply or record: `{ body, taskId?, actorName? }`. Agent notes are never delivered back to the agent. |
+
+A task can have the status `SKIPPED`: the user decided it won't be done. Skipped tasks don't count towards project progress, and the user can set the task back to `TODO` to retry it. `GET /projects/:id/activities?limit=` returns the newest activity entries.
 
 ### Project profile (existing codebases)
 

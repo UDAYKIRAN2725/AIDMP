@@ -33,7 +33,8 @@ Decision after Phase 0: which mode becomes the primary one, and which is the fal
 - **Phase 0 (feasibility): done.** An unattended Kiro IDE loop took 30 of 30 jobs without any typing.
 - **Phase 1 (job queue): done.** Jobs, agent sessions, pause, resume and stop from the UI.
 - **Phase 2 (existing projects and features): done.** Project type (new product or existing codebase), repository analysis with an editable project profile, feature and bugfix jobs with their own branch and a pull request link, impact analysis, and an editable plan in the Inbox. AIDMP creates the tasks the user approved.
-- Phase 3 (more UI control) and later are below.
+- **Phase 3 (UI control): done.** Per-project agent settings (autonomy, retry limit, branch prefixes, base branch, guidelines), notes that steer a running job, retry and skip for tasks, and a live view of progress and activity.
+- Phase 4 and later are below.
 
 ## Later phases
 

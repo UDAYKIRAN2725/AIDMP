@@ -5,6 +5,8 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { eventBus } from '../realtime/event-bus';
 import { waitForEvent } from '../realtime/wait';
 import { logActivity } from './activity.service';
+import { takeUndeliveredNotes } from './note.service';
+import { getSettings } from './settings.service';
 import { getWorkerOrThrow, isOnline } from './worker.service';
 
 const ACTIVE: JobStatus[] = ['QUEUED', 'RUNNING', 'PAUSED'];
@@ -87,7 +89,10 @@ export async function createJob(projectId: string, input: { type: JobType; title
 
   const id = randomUUID();
   // Each feature or bugfix gets its own branch, so the work can be reviewed as a pull request.
-  const branchName = input.type === 'FEATURE' || input.type === 'BUGFIX' ? `${input.type === 'FEATURE' ? 'feature' : 'fix'}/${slug(title!)}-${id.slice(0, 6)}` : null;
+  // The prefix comes from the project's settings ("feature" and "fix" by default).
+  const settings = await getSettings(projectId);
+  const prefix = input.type === 'FEATURE' ? settings.featureBranchPrefix : settings.bugfixBranchPrefix;
+  const branchName = input.type === 'FEATURE' || input.type === 'BUGFIX' ? `${prefix}/${slug(title!)}-${id.slice(0, 6)}` : null;
 
   const job = await prisma.job.create({
     data: { id, projectId, type: input.type, title, instructions, branchName },
@@ -164,9 +169,11 @@ async function tryClaim(workerId: string) {
   return null;
 }
 
-function jobForWorker(job: JobFull, resumed: boolean) {
+async function jobForWorker(job: JobFull, resumed: boolean) {
   return {
     resumed,
+    // The user's rules for this project (autonomy, retry limit, branch prefixes, guidelines).
+    settings: await getSettings(job.projectId),
     job: {
       id: job.id,
       type: job.type,
@@ -183,7 +190,7 @@ function jobForWorker(job: JobFull, resumed: boolean) {
 export async function claimNextJob(workerId: string, timeoutSec: number, signal: AbortSignal) {
   const worker = await getWorkerOrThrow(workerId);
   const mine = await prisma.job.findFirst({ where: { workerId, status: { in: ['RUNNING', 'PAUSED'] } }, include: jobInclude });
-  if (mine) return jobForWorker(mine, true);
+  if (mine) return await jobForWorker(mine, true);
 
   const deadline = Date.now() + timeoutSec * 1000;
   for (;;) {
@@ -191,7 +198,7 @@ export async function claimNextJob(workerId: string, timeoutSec: number, signal:
     if (claimed) {
       await logActivity({ projectId: claimed.projectId, actorType: 'AGENT', actorName: worker.name, action: 'job.started', message: `${worker.name} picked up the build`, metadata: { jobId: claimed.id } });
       changed(claimed);
-      return jobForWorker(claimed, false);
+      return await jobForWorker(claimed, false);
     }
     const left = deadline - Date.now();
     if (left <= 0 || signal.aborted) return { resumed: false, job: null };
@@ -217,7 +224,11 @@ export async function checkpoint(id: string, workerId: string | undefined, timeo
       await logActivity({ projectId: job.projectId, action: 'job.paused', message: 'The build is paused', metadata: { jobId: id } });
       changed(job);
     }
-    if (job.status !== 'PAUSED') return { action: 'continue' as const, instructions: job.instructions };
+    if (job.status !== 'PAUSED') {
+      // Steering from the UI: notes the user wrote since the last checkpoint, plus the current project settings.
+      const newNotes = await takeUndeliveredNotes(job.projectId);
+      return { action: 'continue' as const, instructions: job.instructions, settings: await getSettings(job.projectId), newNotes };
+    }
 
     const left = deadline - Date.now();
     if (left <= 0 || signal.aborted) return { action: 'paused' as const, message: 'The user paused this job. Do nothing; call aidmp_job_checkpoint again.' };

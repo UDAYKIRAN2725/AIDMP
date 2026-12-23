@@ -1,5 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { RotateCcw, SkipForward } from 'lucide-react';
+import { NotesThread } from '../NotesThread';
 import { PRIORITIES, TASK_STATUSES, type Task } from '@aidmp/shared';
 import { agentsApi, projectsApi, tasksApi, type TaskInput } from '../../api/endpoints';
 import { ApiError } from '../../api/client';
@@ -48,6 +50,19 @@ export function TaskFormModal({ open, onClose, task, defaultProjectId, defaultSt
   const toggleDep = (id: string) =>
     setForm((f) => ({ ...f, dependsOnIds: f.dependsOnIds.includes(id) ? f.dependsOnIds.filter((d) => d !== id) : [...f.dependsOnIds, id] }));
 
+  /** Retry or skip: change only the status, then close. */
+  async function quick(status: string) {
+    setSubmitting(true);
+    try {
+      await onSubmit({ status });
+      onClose();
+    } catch (err) {
+      setErrors({ form: err instanceof Error ? err.message : 'Failed to update the task' });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function submit(ev: FormEvent) {
     ev.preventDefault();
     const local: Record<string, string> = {};
@@ -90,6 +105,16 @@ export function TaskFormModal({ open, onClose, task, defaultProjectId, defaultSt
           {onDelete && (
             <Button variant="ghost" className="mr-auto text-rose-400 hover:text-rose-300" onClick={onDelete}>
               Delete task
+            </Button>
+          )}
+          {task && (task.status === 'FAILED' || task.status === 'SKIPPED') && (
+            <Button loading={submitting} onClick={() => quick('TODO')} title="Put the task back in the queue. Write a note first to tell the agent what changed.">
+              <RotateCcw className="h-3.5 w-3.5" /> Retry
+            </Button>
+          )}
+          {task && task.status !== 'DONE' && task.status !== 'SKIPPED' && (
+            <Button loading={submitting} onClick={() => quick('SKIPPED')} title="The agent will not do this task. It no longer counts towards progress.">
+              <SkipForward className="h-3.5 w-3.5" /> Skip
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
@@ -173,6 +198,12 @@ export function TaskFormModal({ open, onClose, task, defaultProjectId, defaultSt
           </Field>
         </div>
       </form>
+      {task && (
+        <div className="mt-5 border-t border-line pt-4">
+          <div className="mb-2 text-2xs font-medium uppercase tracking-wide text-zinc-500">Notes for the agent</div>
+          <NotesThread projectId={task.projectId} taskId={task.id} placeholder="For example: retry now that the API key is set, or use the existing helper in utils/" />
+        </div>
+      )}
     </Modal>
   );
 }

@@ -31,7 +31,7 @@ export const remove = asyncHandler(async (req, res) => {
 });
 
 export const activities = asyncHandler(async (req, res) => {
-  res.json({ data: await projects.listProjectActivities(req.params.id) });
+  res.json({ data: await projects.listProjectActivities(req.params.id, getQuery<{ limit?: number }>(req).limit) });
 });
 
 // ───────── Documents ─────────

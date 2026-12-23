@@ -21,6 +21,7 @@ export async function getDashboardStats(projectId?: string) {
   const perProject = new Map<string, { done: number; total: number }>();
   for (const g of taskGroups) {
     taskStatusBreakdown[g.status] += g._count._all;
+    if (g.status === 'SKIPPED') continue; // not part of a project's progress
     const cur = perProject.get(g.projectId) ?? { done: 0, total: 0 };
     cur.total += g._count._all;
     if (g.status === 'DONE') cur.done += g._count._all;

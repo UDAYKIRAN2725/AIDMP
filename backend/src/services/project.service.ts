@@ -10,6 +10,7 @@ import { logger } from '../lib/logger';
 import { eventBus } from '../realtime/event-bus';
 import type { CreateProjectInput, UpdateProjectInput } from '../validation/project.validation';
 import { logActivity } from './activity.service';
+import { getSettings } from './settings.service';
 import { saveDocument } from './document.service';
 import { syncRepository } from './git.service';
 import { getCurrentUser } from './user.service';
@@ -34,7 +35,8 @@ async function breakdowns(projectIds: string[]) {
 }
 
 function toDto(p: Project, breakdown: Record<TaskStatus, number>, documentCount: number) {
-  const total = Object.values(breakdown).reduce((a, b) => a + b, 0);
+  // Skipped tasks are decided against by the user, so they don't count towards progress.
+  const total = Object.values(breakdown).reduce((a, b) => a + b, 0) - breakdown.SKIPPED;
   const done = breakdown.DONE;
   return {
     id: p.id,
@@ -98,6 +100,7 @@ export async function getProject(id: string) {
     })),
     taskBreakdown: breakdown,
     profile: project.profile,
+    settings: await getSettings(id),
     agents: project.agents.map((a) => ({
       id: a.id,
       name: a.name,

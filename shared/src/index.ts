@@ -4,7 +4,7 @@
  */
 
 export const PROJECT_STATUSES = ['PLANNING', 'READY', 'IN_PROGRESS', 'TESTING', 'COMPLETED', 'FAILED', 'ON_HOLD'] as const;
-export const TASK_STATUSES = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED'] as const;
+export const TASK_STATUSES = ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED', 'SKIPPED'] as const;
 export const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 export const AGENT_TYPES = ['DEVELOPER', 'TESTER', 'REVIEWER', 'PLANNER'] as const;
 export const AGENT_STATUSES = ['IDLE', 'WORKING', 'WAITING', 'COMPLETED', 'FAILED'] as const;
@@ -44,6 +44,34 @@ export interface ProjectDocument {
   mimeType: string;
   sizeBytes: number;
   createdAt: string;
+}
+
+export const AUTONOMY_LEVELS = ['CAUTIOUS', 'STANDARD', 'HANDS_OFF'] as const;
+export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
+
+/** Per-project rules the agent follows. Defaults apply until the user saves settings. */
+export interface ProjectSettings {
+  projectId: string;
+  autonomy: AutonomyLevel;
+  maxFixAttempts: number;
+  featureBranchPrefix: string;
+  bugfixBranchPrefix: string;
+  baseBranch: string | null;
+  guidelines: string | null;
+}
+
+/** A message between the user and the agent, on a task or on the whole project. */
+export interface Note {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  authorType: 'USER' | 'AGENT' | 'SYSTEM';
+  authorName: string;
+  body: string;
+  /** When the agent received a user note at a checkpoint. */
+  deliveredAt: string | null;
+  createdAt: string;
+  task: { id: string; number: number; title: string } | null;
 }
 
 export const PROJECT_KINDS = ['NEW_PRODUCT', 'EXISTING'] as const;
@@ -107,6 +135,7 @@ export interface ProjectDetail extends Project {
   agents: AgentSummary[];
   gitRepository: GitRepositoryInfo | null;
   profile: ProjectProfile | null;
+  settings: ProjectSettings;
 }
 
 export interface AgentRef {

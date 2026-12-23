@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PRIORITIES, TASK_STATUSES } from '@aidmp/shared';
+import { AUTONOMY_LEVELS, PRIORITIES, TASK_STATUSES } from '@aidmp/shared';
 import { limitQuery, nullableDate, nullableText, nullableUuid, optionalUuid } from './common';
 
 export const APPROVAL_TYPES = ['PLAN_APPROVAL', 'DECISION', 'QUESTION', 'ACCESS_REQUEST', 'PUSH_APPROVAL'] as const;
@@ -139,3 +139,42 @@ export const saveProfileSchema = z.object({
   /** The analysis job that produced this profile (agent only). */
   jobId: nullableUuid,
 });
+
+// ───────── Project settings ─────────
+
+/** A safe git ref prefix such as "feature" or "team/feature". */
+const branchPrefix = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(30)
+  .regex(/^[a-z0-9]+([._-][a-z0-9]+)*(\/[a-z0-9]+([._-][a-z0-9]+)*)*$/, 'Use lowercase letters, numbers, dots, dashes and slashes, for example "feature" or "team/feature"');
+
+const baseBranch = z.preprocess(
+  (v) => (v === '' ? null : v),
+  z
+    .string()
+    .trim()
+    .max(100)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, 'Not a valid branch name')
+    .refine((v) => !v.includes('..') && !v.endsWith('/') && !v.endsWith('.lock'), 'Not a valid branch name')
+    .nullable()
+    .optional(),
+);
+
+export const saveSettingsSchema = z.object({
+  autonomy: z.enum(AUTONOMY_LEVELS).optional(),
+  maxFixAttempts: z.coerce.number().int().min(1, 'At least 1').max(5, 'At most 5').optional(),
+  featureBranchPrefix: branchPrefix.optional(),
+  bugfixBranchPrefix: branchPrefix.optional(),
+  baseBranch,
+  guidelines: nullableText(5000),
+});
+
+// ───────── Notes ─────────
+
+export const createNoteSchema = z.object({ taskId: nullableUuid, body: z.string().trim().min(1, 'Write a note first').max(4000) });
+export const agentNoteSchema = createNoteSchema.extend({ actorName: z.string().trim().max(80).optional() });
+export const listNotesQuery = z.object({ taskId: optionalUuid, limit: limitQuery });
+export const activitiesQuery = z.object({ limit: limitQuery });

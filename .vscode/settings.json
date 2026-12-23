@@ -22,6 +22,24 @@
         "Add-Content d:\\Learning\\AIDMP\\*",
         "Invoke-RestMethod http://localhost:4000/*",
         "npm run dev *",
-        "npm run db:deploy"
+        "npm run db:deploy",
+        "cat *",
+        "grep *",
+        "ls *",
+        "head *",
+        "tail *",
+        "pwd",
+        "sleep *",
+        "echo *",
+        "wc *",
+        "curl http://localhost:4000/*",
+        "curl -s http://localhost:4000/*",
+        "wsl -e npm run build *",
+        "wsl -e npm run typecheck *",
+        "wsl -e npm run test:smoke",
+        "wsl -e npm run db:deploy",
+        "wsl -e node scripts/smoke-test.mjs",
+        "wsl -e docker ps *",
+        "wsl -e docker logs *"
     ]
 }
