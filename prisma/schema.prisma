@@ -138,6 +138,7 @@ model Project {
   name            String
   description     String?
   status          ProjectStatus @default(PLANNING)
+  kind            ProjectKind   @default(NEW_PRODUCT)
   gitRepoUrl      String?
   startDate       DateTime?
   expectedEndDate DateTime?
@@ -156,6 +157,7 @@ model Project {
   activities     ProjectActivity[]
   approvals      ApprovalRequest[]
   jobs           Job[]
+  profile        ProjectProfile?
 
   @@unique([name, ownerId])
   @@index([status])
@@ -381,8 +383,16 @@ model ProjectActivity {
   @@map("project_activities")
 }
 
+enum ProjectKind {
+  NEW_PRODUCT // built from an SOW
+  EXISTING    // an existing codebase: analysed, then extended with features and bugfixes
+}
+
 enum JobType {
-  BUILD_PROJECT // build the whole project from its SOW (feature / bugfix / analysis types are added in a later phase)
+  BUILD_PROJECT // build the whole project from its SOW
+  ANALYZE_REPO  // read the repository and save a project profile
+  FEATURE       // add a feature on its own branch
+  BUGFIX        // fix a bug on its own branch
 }
 
 enum JobStatus {
@@ -392,6 +402,28 @@ enum JobStatus {
   COMPLETED
   FAILED
   CANCELLED
+}
+
+/// What the agent learned about an existing codebase. Written by an ANALYZE_REPO job, editable by the user,
+/// and read by FEATURE and BUGFIX jobs so they don't re-learn the repository every time.
+model ProjectProfile {
+  id              String   @id @default(uuid()) @db.Uuid
+  projectId       String   @unique @db.Uuid
+  summary         String
+  techStack       String?
+  structure       String?
+  conventions     String?
+  buildCommand    String?
+  testCommand     String?
+  runCommand      String?
+  defaultBranch   String?
+  analyzedByJobId String?  @db.Uuid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_profiles")
 }
 
 /// A coding-agent session (e.g. one Kiro chat) that takes jobs from AIDMP. Identified by (name, workspacePath),
@@ -417,8 +449,14 @@ model Job {
   projectId       String    @db.Uuid
   type            JobType   @default(BUILD_PROJECT)
   status          JobStatus @default(QUEUED)
-  /// Optional extra guidance from the user, passed to the agent.
+  /// Short title of a feature or bugfix request.
+  title           String?
+  /// Optional extra guidance, or the full description of a feature / bug.
   instructions    String?
+  /// Git branch the agent works on for FEATURE and BUGFIX jobs.
+  branchName      String?
+  /// Pull request (or compare) link recorded when the job finishes.
+  prUrl           String?
   workerId        String?   @db.Uuid
   pauseRequested  Boolean   @default(false)
   cancelRequested Boolean   @default(false)

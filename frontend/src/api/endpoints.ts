@@ -1,4 +1,5 @@
 import type {
+  ProjectProfile,
   Job,
   Worker,
   ApprovalRequest,
@@ -24,6 +25,7 @@ export interface ProjectInput {
   name: string;
   description?: string;
   status?: string;
+  kind?: string;
   gitRepoUrl?: string;
   startDate?: string;
   expectedEndDate?: string;
@@ -95,11 +97,28 @@ export const errorsApi = {
 
 export const jobsApi = {
   list: (q?: { projectId?: string; status?: string; limit?: number }) => api.get<Job[]>('/jobs', q),
-  start: (projectId: string, instructions?: string) => api.post<Job>(`/projects/${projectId}/jobs`, { type: 'BUILD_PROJECT', instructions: instructions || null }),
+  start: (projectId: string, input: { type: string; title?: string; instructions?: string }) =>
+    api.post<Job>(`/projects/${projectId}/jobs`, { type: input.type, title: input.title || null, instructions: input.instructions || null }),
   pause: (id: string) => api.post<Job>(`/jobs/${id}/pause`),
   resume: (id: string) => api.post<Job>(`/jobs/${id}/resume`),
   cancel: (id: string) => api.post<Job>(`/jobs/${id}/cancel`),
   requeue: (id: string) => api.post<Job>(`/jobs/${id}/requeue`),
+};
+
+export interface ProfileInput {
+  summary: string;
+  techStack?: string | null;
+  structure?: string | null;
+  conventions?: string | null;
+  buildCommand?: string | null;
+  testCommand?: string | null;
+  runCommand?: string | null;
+  defaultBranch?: string | null;
+}
+
+export const profileApi = {
+  get: (projectId: string) => api.get<ProjectProfile | null>(`/projects/${projectId}/profile`),
+  save: (projectId: string, input: ProfileInput) => api.put<ProjectProfile>(`/projects/${projectId}/profile`, input),
 };
 
 export const workersApi = {
@@ -109,7 +128,7 @@ export const workersApi = {
 
 export const approvalsApi = {
   list: (q?: { projectId?: string; status?: string }) => api.get<ApprovalRequest[]>('/approvals', q),
-  respond: (id: string, input: { status: 'APPROVED' | 'REJECTED' | 'ANSWERED'; choice?: string | null; response?: string | null }) =>
+  respond: (id: string, input: { status: 'APPROVED' | 'REJECTED' | 'ANSWERED'; choice?: string | null; response?: string | null; payload?: unknown }) =>
     api.post<ApprovalRequest>(`/approvals/${id}/respond`, input),
 };
 

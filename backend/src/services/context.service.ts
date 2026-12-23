@@ -14,6 +14,7 @@ export async function getProjectContext(projectId: string) {
       id: project.id,
       name: project.name,
       description: project.description,
+      kind: project.kind,
       status: project.status,
       gitRepoUrl: project.gitRepoUrl,
       startDate: project.startDate,
@@ -21,6 +22,8 @@ export async function getProjectContext(projectId: string) {
       progress: project.progress,
       taskBreakdown: project.taskBreakdown,
     },
+    kind: project.kind,
+    profile: project.profile,
     documents: project.documents,
     tasks: tasks.map((t) => ({
       id: t.id,

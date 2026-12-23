@@ -2,7 +2,10 @@ import type { ApprovalStatus, ApprovalType, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { eventBus } from '../realtime/event-bus';
+import { z } from 'zod';
+import { planPayloadSchema } from '../validation/agent-ops.validation';
 import { logActivity } from './activity.service';
+import { createTasksBulk } from './task.service';
 import { getCurrentUser } from './user.service';
 
 const include = {
@@ -77,7 +80,16 @@ export async function createApproval(input: {
   return created;
 }
 
-export async function respondToApproval(id: string, input: { status: 'APPROVED' | 'REJECTED' | 'ANSWERED'; choice?: string | null; response?: string | null }) {
+type Plan = z.infer<typeof planPayloadSchema>;
+
+/**
+ * Records the user's answer. For an approved PLAN_APPROVAL with a structured plan, AIDMP creates the tasks itself,
+ * from the plan the user approved (including their edits), so the agent can't build something different.
+ */
+export async function respondToApproval(
+  id: string,
+  input: { status: 'APPROVED' | 'REJECTED' | 'ANSWERED'; choice?: string | null; response?: string | null; payload?: unknown },
+) {
   const existing = await getApproval(id);
   if (existing.status !== 'PENDING') throw conflict(`Request is already ${existing.status.toLowerCase()}`);
 
@@ -85,20 +97,70 @@ export async function respondToApproval(id: string, input: { status: 'APPROVED' 
   if (input.choice && options && !options.includes(input.choice)) throw badRequest('Choice must be one of the offered options');
   if (input.status === 'ANSWERED' && !input.choice && !input.response?.trim()) throw badRequest('An answer requires a choice or a response');
 
+  let plan: Plan | null = null;
+  if (existing.type === 'PLAN_APPROVAL' && input.status === 'APPROVED') {
+    const parsed = planPayloadSchema.safeParse(input.payload ?? existing.payload);
+    if (parsed.success) {
+      plan = parsed.data;
+      if (plan.tasks.length === 0) throw badRequest('The plan has no tasks. Add at least one task, or reject the plan.');
+    } else if (input.payload !== undefined) {
+      throw badRequest(`The edited plan is not valid: ${parsed.error.issues[0]?.message ?? 'unknown problem'}`);
+    }
+    // A plan without structured tasks (free text only) is approved as is; the agent creates the tasks itself.
+  }
+
   const user = await getCurrentUser();
   // Conditional update guards against two responders racing.
   const { count } = await prisma.approvalRequest.updateMany({
     where: { id, status: 'PENDING' },
-    data: { status: input.status, choice: input.choice ?? null, response: input.response ?? null, respondedBy: user.name, respondedAt: new Date() },
+    data: {
+      status: input.status,
+      choice: input.choice ?? null,
+      response: input.response ?? null,
+      respondedBy: user.name,
+      respondedAt: new Date(),
+      ...(plan ? { payload: plan as Prisma.InputJsonValue } : {}),
+    },
   });
   if (count === 0) throw conflict('Request was already handled');
+
+  let createdTasks: { key: string; id: string; number: number }[] | null = null;
+  if (plan) {
+    try {
+      const created = await createTasksBulk(
+        existing.projectId,
+        plan.tasks.map((t) => ({
+          key: t.key,
+          title: t.title,
+          description: t.description ?? null,
+          acceptanceCriteria: t.acceptanceCriteria ?? null,
+          status: 'TODO' as const,
+          priority: t.priority,
+          assigneeId: t.assigneeId ?? null,
+          dueDate: null,
+          dependsOnKeys: t.dependsOnKeys,
+          dependsOnIds: [],
+        })),
+        existing.agent?.name ?? 'Agent',
+      );
+      createdTasks = created.map((t) => ({ key: t.key, id: t.id, number: t.number }));
+      await prisma.approvalRequest.update({ where: { id }, data: { payload: { ...plan, createdTasks } as Prisma.InputJsonValue } });
+    } catch (err) {
+      // The plan is invalid (for example a dependency cycle): put the request back so the user can fix the plan.
+      await prisma.approvalRequest.updateMany({
+        where: { id, status: input.status },
+        data: { status: 'PENDING', choice: null, response: null, respondedBy: null, respondedAt: null },
+      });
+      throw err;
+    }
+  }
 
   const updated = await getApproval(id);
   await logActivity({
     projectId: updated.projectId,
     actorName: user.name,
     action: 'approval.responded',
-    message: `${input.status === 'ANSWERED' ? 'Answered' : input.status === 'APPROVED' ? 'Approved' : 'Rejected'}: ${updated.title}${input.choice ? ` → ${input.choice}` : ''}`,
+    message: `${input.status === 'ANSWERED' ? 'Answered' : input.status === 'APPROVED' ? 'Approved' : 'Rejected'}: ${updated.title}${input.choice ? ` → ${input.choice}` : ''}${createdTasks ? ` (${createdTasks.length} tasks created)` : ''}`,
     metadata: { approvalId: id },
   });
   eventBus.publish('approval.updated', { id, status: updated.status }, updated.projectId);

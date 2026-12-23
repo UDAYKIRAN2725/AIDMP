@@ -5,6 +5,8 @@ import * as approvals from '../services/approval.service';
 import * as executions from '../services/execution.service';
 import { reportActivity } from '../services/git.service';
 import { getProjectContext } from '../services/context.service';
+import * as profiles from '../services/profile.service';
+import { getCurrentUser } from '../services/user.service';
 import { extractDocumentText } from '../services/sow.service';
 import { createTasksBulk } from '../services/task.service';
 
@@ -58,4 +60,17 @@ export const documentText = asyncHandler(async (req, res) => {
 });
 export const projectContext = asyncHandler(async (req, res) => {
   res.json({ data: await getProjectContext(req.params.id) });
+});
+
+// Project profile
+export const getProfile = asyncHandler(async (req, res) => {
+  res.json({ data: await profiles.getProfile(req.params.id) });
+});
+export const saveProfileByUser = asyncHandler(async (req, res) => {
+  const { jobId: _ignored, ...input } = req.body;
+  res.json({ data: await profiles.saveProfile(req.params.id, input, { actorType: 'USER', actorName: (await getCurrentUser()).name }) });
+});
+export const saveProfileByAgent = asyncHandler(async (req, res) => {
+  const { jobId, ...input } = req.body;
+  res.status(201).json({ data: await profiles.saveProfile(req.params.id, input, { jobId, actorType: 'AGENT', actorName: 'Agent' }) });
 });

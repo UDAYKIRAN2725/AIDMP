@@ -1,4 +1,5 @@
-import type { Job, JobStatus, Prisma, Project, Worker } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import type { Job, JobStatus, JobType, Prisma, Project, Worker } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { eventBus } from '../realtime/event-bus';
@@ -8,11 +9,11 @@ import { getWorkerOrThrow, isOnline } from './worker.service';
 
 const ACTIVE: JobStatus[] = ['QUEUED', 'RUNNING', 'PAUSED'];
 const jobInclude = {
-  project: { select: { id: true, name: true, description: true, gitRepoUrl: true } },
+  project: { select: { id: true, name: true, description: true, gitRepoUrl: true, kind: true } },
   worker: true,
 } satisfies Prisma.JobInclude;
 
-type JobFull = Job & { project: Pick<Project, 'id' | 'name' | 'description' | 'gitRepoUrl'>; worker: Worker | null };
+type JobFull = Job & { project: Pick<Project, 'id' | 'name' | 'description' | 'gitRepoUrl' | 'kind'>; worker: Worker | null };
 
 export function toJobDto(j: JobFull) {
   return {
@@ -20,7 +21,10 @@ export function toJobDto(j: JobFull) {
     projectId: j.projectId,
     type: j.type,
     status: j.status,
+    title: j.title,
     instructions: j.instructions,
+    branchName: j.branchName,
+    prUrl: j.prUrl,
     pauseRequested: j.pauseRequested,
     cancelRequested: j.cancelRequested,
     summary: j.summary,
@@ -54,17 +58,42 @@ export async function listJobs(params: { projectId?: string; status?: JobStatus;
 
 // ───────── UI actions ─────────
 
-export async function createJob(projectId: string, input: { type: 'BUILD_PROJECT'; instructions?: string | null }) {
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'change';
+
+const CREATED_MESSAGE: Record<JobType, string> = {
+  BUILD_PROJECT: 'Queued a project build for the agent',
+  ANALYZE_REPO: 'Queued a repository analysis for the agent',
+  FEATURE: 'Queued a feature request for the agent',
+  BUGFIX: 'Queued a bug fix for the agent',
+};
+
+export async function createJob(projectId: string, input: { type: JobType; title?: string | null; instructions?: string | null }) {
   const project = await prisma.project.findUnique({ where: { id: projectId }, include: { _count: { select: { documents: true } } } });
   if (!project) throw notFound('Project');
+
+  const title = input.title?.trim() || null;
+  const instructions = input.instructions?.trim() || null;
   if (input.type === 'BUILD_PROJECT' && project._count.documents === 0) {
     throw badRequest('Upload the SOW to this project first. The agent builds the project from it.');
+  }
+  if (input.type !== 'BUILD_PROJECT' && !project.gitRepoUrl) {
+    throw badRequest('Add the Git repository URL to this project first. The agent works on the existing code in that repository.');
+  }
+  if ((input.type === 'FEATURE' || input.type === 'BUGFIX') && (!title || !instructions)) {
+    throw badRequest(`A ${input.type === 'FEATURE' ? 'feature' : 'bug fix'} needs a title and a description.`);
   }
   const active = await prisma.job.findFirst({ where: { projectId, status: { in: ACTIVE } } });
   if (active) throw conflict(`This project already has a ${active.status.toLowerCase()} job. Finish or cancel it first.`);
 
-  const job = await prisma.job.create({ data: { projectId, type: input.type, instructions: input.instructions ?? null }, include: jobInclude });
-  await logActivity({ projectId, action: 'job.created', message: 'Queued a project build for the agent', metadata: { jobId: job.id } });
+  const id = randomUUID();
+  // Each feature or bugfix gets its own branch, so the work can be reviewed as a pull request.
+  const branchName = input.type === 'FEATURE' || input.type === 'BUGFIX' ? `${input.type === 'FEATURE' ? 'feature' : 'fix'}/${slug(title!)}-${id.slice(0, 6)}` : null;
+
+  const job = await prisma.job.create({
+    data: { id, projectId, type: input.type, title, instructions, branchName },
+    include: jobInclude,
+  });
+  await logActivity({ projectId, action: 'job.created', message: `${CREATED_MESSAGE[input.type]}${title ? `: ${title}` : ''}`, metadata: { jobId: job.id } });
   eventBus.publish('job.created', { id: job.id }, projectId);
   return toJobDto(job);
 }
@@ -142,7 +171,9 @@ function jobForWorker(job: JobFull, resumed: boolean) {
       id: job.id,
       type: job.type,
       status: job.status,
+      title: job.title,
       instructions: job.instructions,
+      branchName: job.branchName,
       project: job.project,
     },
   };
@@ -194,13 +225,13 @@ export async function checkpoint(id: string, workerId: string | undefined, timeo
   }
 }
 
-export async function completeJob(id: string, workerId: string | undefined, input: { status: 'COMPLETED' | 'FAILED' | 'CANCELLED'; summary?: string | null }) {
+export async function completeJob(id: string, workerId: string | undefined, input: { status: 'COMPLETED' | 'FAILED' | 'CANCELLED'; summary?: string | null; prUrl?: string | null }) {
   const job = await getJob(id);
   if (!ACTIVE.includes(job.status) || job.status === 'QUEUED') throw conflict(`The job is already ${job.status.toLowerCase()}.`);
   if (workerId && job.workerId && job.workerId !== workerId) throw conflict('This job is assigned to another agent session.');
   const updated = await prisma.job.update({
     where: { id },
-    data: { status: input.status, summary: input.summary ?? null, finishedAt: new Date(), pauseRequested: false, cancelRequested: false },
+    data: { status: input.status, summary: input.summary ?? null, prUrl: input.prUrl ?? null, finishedAt: new Date(), pauseRequested: false, cancelRequested: false },
     include: jobInclude,
   });
   await logActivity({

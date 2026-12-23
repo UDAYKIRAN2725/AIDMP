@@ -5,6 +5,21 @@ import { limitQuery, nullableDate, nullableText, nullableUuid, optionalUuid } fr
 export const APPROVAL_TYPES = ['PLAN_APPROVAL', 'DECISION', 'QUESTION', 'ACCESS_REQUEST', 'PUSH_APPROVAL'] as const;
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'ANSWERED', 'CANCELLED'] as const;
 
+// ───────── Plans (structured PLAN_APPROVAL payload) ─────────
+
+export const planTaskSchema = z.object({
+  key: z.string().trim().min(1).max(50),
+  title: z.string().trim().min(1, 'Every task needs a title').max(200),
+  description: nullableText(10000),
+  acceptanceCriteria: nullableText(10000),
+  priority: z.enum(PRIORITIES).default('MEDIUM'),
+  assigneeId: nullableUuid,
+  dependsOnKeys: z.array(z.string().trim().min(1).max(50)).max(50).default([]),
+});
+
+/** A proposed plan. createdTasks is written by AIDMP after approval, never accepted from clients. */
+export const planPayloadSchema = z.object({ tasks: z.array(planTaskSchema).max(200) });
+
 // ───────── Approvals ─────────
 
 export const listApprovalsQuery = z.object({
@@ -22,12 +37,20 @@ export const createApprovalSchema = z.object({
   description: nullableText(20000),
   options: z.array(z.string().trim().min(1).max(200)).max(10).nullable().optional(),
   payload: z.any().optional(),
-});
+})
+  .superRefine((v, ctx) => {
+    if (v.type === 'PLAN_APPROVAL' && v.payload !== undefined && v.payload !== null) {
+      const r = planPayloadSchema.safeParse(v.payload);
+      if (!r.success) for (const i of r.error.issues) ctx.addIssue({ code: 'custom', path: ['payload', ...i.path], message: i.message });
+    }
+  });
 
 export const respondApprovalSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED', 'ANSWERED']),
   choice: nullableText(200),
   response: nullableText(10000),
+  /** An edited plan. Only used when approving a PLAN_APPROVAL. */
+  payload: z.any().optional(),
 });
 
 export const cancelApprovalSchema = z.object({ reason: nullableText(1000) });
@@ -100,4 +123,19 @@ export const createActivitySchema = z.object({
   actorName: z.string().trim().min(1).max(100),
   action: z.string().trim().min(1).max(80),
   message: z.string().trim().min(1).max(2000),
+});
+
+// --------- Project profile ---------
+
+export const saveProfileSchema = z.object({
+  summary: z.string().trim().min(1, 'A summary is required').max(8000),
+  techStack: nullableText(4000),
+  structure: nullableText(8000),
+  conventions: nullableText(8000),
+  buildCommand: nullableText(500),
+  testCommand: nullableText(500),
+  runCommand: nullableText(500),
+  defaultBranch: nullableText(200),
+  /** The analysis job that produced this profile (agent only). */
+  jobId: nullableUuid,
 });

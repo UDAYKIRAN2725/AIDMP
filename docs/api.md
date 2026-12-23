@@ -36,7 +36,7 @@ Base URL: `http://localhost:4000/api`. Successful responses are `{ "data": ... }
 | GET | `/documents/:id/download` | File download |
 | DELETE | `/documents/:id` | Deletes the record and the file |
 
-Project body: `name` (required), `description`, `status` (`PLANNING`, `READY`, `IN_PROGRESS`, `TESTING`, `COMPLETED`, `FAILED`, `ON_HOLD`), `gitRepoUrl` (http/https), `startDate`, `expectedEndDate` (ISO dates, end on or after start).
+Project body: `name` (required), `description`, `status` (`PLANNING`, `READY`, `IN_PROGRESS`, `TESTING`, `COMPLETED`, `FAILED`, `ON_HOLD`), `kind` (`NEW_PRODUCT` default, or `EXISTING`: an existing codebase, which requires `gitRepoUrl`), `gitRepoUrl` (http/https), `startDate`, `expectedEndDate` (ISO dates, end on or after start).
 
 ## Tasks
 
@@ -87,7 +87,7 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/projects/:id/jobs` | UI: queue a build, `{ type: BUILD_PROJECT, instructions? }`. Needs a SOW document (400 otherwise). Only one active job per project (409). |
+| POST | `/projects/:id/jobs` | UI: queue work. Body `{ type, title?, instructions? }`. Types: `BUILD_PROJECT` (needs an SOW document), `ANALYZE_REPO` (needs `gitRepoUrl`), `FEATURE` and `BUGFIX` (need `gitRepoUrl`, `title` and `instructions`; a branch name like `feature/add-dark-mode-1a2b3c` or `fix/...` is generated). Only one active job per project (409). |
 | GET | `/jobs?projectId=&status=&limit=` | Job list with the project and worker |
 | GET | `/jobs/:id` | |
 | POST | `/jobs/:id/pause` | UI: ask the agent to pause. It pauses at its next checkpoint. |
@@ -99,7 +99,17 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 | POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. |
 | GET 🔒 | `/workers/:id/next?timeoutSec=50` | Long-poll (max 55 s). Returns `{ job, resumed }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker. |
 | GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. |
-| POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary? }` |
+| POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary?, prUrl? }`. `prUrl` (http/https) is the pull request an agent opened for a feature or bugfix. |
+
+### Project profile (existing codebases)
+
+What the agent learned about a repository. An `ANALYZE_REPO` job writes it, the user can edit it, and `FEATURE` and `BUGFIX` jobs read it (it is included in `GET /projects/:id` and `GET /projects/:id/context`).
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/projects/:id/profile` | The profile, or `null` |
+| PUT | `/projects/:id/profile` | UI edit. `{ summary (required), techStack?, structure?, conventions?, buildCommand?, testCommand?, runCommand?, defaultBranch? }` |
+| POST 🔒 | `/projects/:id/profile` | Agent: same body plus `jobId?` |
 
 ### Approvals (human-in-the-loop)
 
@@ -114,7 +124,9 @@ Agents raise a request, then wait. The user answers in the UI **Inbox**.
 | POST | `/approvals/:id/respond` | UI action: `{ status: APPROVED, REJECTED or ANSWERED, choice?, response? }`. A `choice` must be one of `options`. ANSWERED needs a choice or a response. Responding to a request that's already handled returns 409. |
 | POST 🔒 | `/approvals/:id/cancel` | `{ reason? }` |
 
-Types: `PLAN_APPROVAL` (task plan from the SOW), `DECISION` (pick one option or give instructions), `QUESTION` (free-text answer), `ACCESS_REQUEST` (the user provides credentials outside AIDMP, for example in `.env`, then marks it done), `PUSH_APPROVAL` (before pushing or merging to the remote).
+Types: `PLAN_APPROVAL` (a task plan), `DECISION` (pick one option or give instructions), `QUESTION` (free-text answer), `ACCESS_REQUEST` (the user provides credentials outside AIDMP, for example in `.env`, then marks it done), `PUSH_APPROVAL` (before pushing or merging to the remote).
+
+**Editable plans.** A `PLAN_APPROVAL` can carry a structured plan in `payload`: `{ tasks: [{ key, title, description?, acceptanceCriteria?, priority?, assigneeId?, dependsOnKeys? }] }`. The Inbox shows it as an editor. When the user approves, the (possibly edited) plan is sent in `POST /approvals/:id/respond` as `payload`, and **AIDMP creates exactly those tasks itself**. The created tasks are returned in `payload.createdTasks` (`[{ key, id, number }]`), which `GET /approvals/:id/wait` also returns. Approving a plan with no tasks, an invalid plan or a dependency cycle returns 400 and the request stays pending. A plan with only a text description is approved as is, and the agent creates the tasks.
 
 ## Tests and errors
 

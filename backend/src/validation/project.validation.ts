@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PROJECT_STATUSES } from '@aidmp/shared';
+import { PROJECT_KINDS, PROJECT_STATUSES } from '@aidmp/shared';
 import { nullableDate, nullableText, optionalText } from './common';
 
 const httpUrl = z.preprocess(
@@ -18,6 +18,7 @@ const fields = {
   name: z.string().trim().min(1, 'Name is required').max(120),
   description: nullableText(5000),
   status: z.enum(PROJECT_STATUSES),
+  kind: z.enum(PROJECT_KINDS),
   gitRepoUrl: httpUrl,
   startDate: nullableDate,
   expectedEndDate: nullableDate,
@@ -28,14 +29,16 @@ const datesOrdered = (v: DateFields) => !v.startDate || !v.expectedEndDate || v.
 const datesMessage = { message: 'Expected completion date must be on or after the start date', path: ['expectedEndDate'] };
 
 export const createProjectSchema = z
-  .object({ ...fields, status: fields.status.default('PLANNING') })
-  .refine((v) => datesOrdered(v as DateFields), datesMessage);
+  .object({ ...fields, status: fields.status.default('PLANNING'), kind: fields.kind.default('NEW_PRODUCT') })
+  .refine((v) => datesOrdered(v as DateFields), datesMessage)
+  .refine((v) => v.kind !== 'EXISTING' || !!v.gitRepoUrl, { message: 'An existing codebase needs its Git repository URL', path: ['gitRepoUrl'] });
 
 export const updateProjectSchema = z
   .object({
     name: fields.name.optional(),
     description: fields.description,
     status: fields.status.optional(),
+    kind: fields.kind.optional(),
     gitRepoUrl: fields.gitRepoUrl,
     startDate: fields.startDate,
     expectedEndDate: fields.expectedEndDate,
@@ -51,6 +54,7 @@ export interface CreateProjectInput {
   name: string;
   description?: string | null;
   status: (typeof PROJECT_STATUSES)[number];
+  kind: (typeof PROJECT_KINDS)[number];
   gitRepoUrl?: string | null;
   startDate?: Date | null;
   expectedEndDate?: Date | null;

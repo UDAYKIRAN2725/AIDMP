@@ -316,6 +316,96 @@ if (noToken) check('worker endpoint without token → 401', noToken.status === 4
 check('DELETE /workers/:id 204 (other)', (await call('DELETE', `/workers/${other.json.data.id}`)).status === 204);
 check('DELETE /workers/:id 204 (idle worker)', (await call('DELETE', `/workers/${wid}`)).status === 204);
 
+console.log('\nExisting projects and feature work');
+const exNoRepo = await call('POST', '/projects', { name: `${unique} Ex0`, kind: 'EXISTING' });
+check('existing project without repo URL → 400', exNoRepo.status === 400, exNoRepo.json);
+const exRes = await call('POST', '/projects', { name: `${unique} Existing`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/legacy-app' });
+check('create existing project → 201 kind EXISTING', exRes.status === 201 && exRes.json.data.kind === 'EXISTING' && exRes.json.data.profile === null, exRes.json);
+const ex = exRes.json.data;
+check('new product is the default kind', project.kind === 'NEW_PRODUCT', project.kind);
+
+const noRepoJob = await call('POST', `/projects/${project.id}/jobs`, { type: 'ANALYZE_REPO' });
+// `project` has a repo URL; use a project without one for the negative case.
+const bare = await call('POST', '/projects', { name: `${unique} Bare` });
+const noRepo = await call('POST', `/projects/${bare.json.data.id}/jobs`, { type: 'ANALYZE_REPO' });
+check('analyze without repo URL → 400', noRepo.status === 400, noRepo.json);
+await call('DELETE', `/projects/${bare.json.data.id}`);
+if (noRepoJob.status === 201) await call('POST', `/jobs/${noRepoJob.json.data.id}/cancel`);
+
+const analyze = await call('POST', `/projects/${ex.id}/jobs`, { type: 'ANALYZE_REPO' });
+check('queue repo analysis → 201', analyze.status === 201 && analyze.json.data.type === 'ANALYZE_REPO' && analyze.json.data.branchName === null, analyze.json);
+const noTitle2 = await call('POST', `/projects/${ex.id}/jobs`, { type: 'FEATURE', title: 'x', instructions: 'y' });
+check('second job while one is active → 409', noTitle2.status === 409);
+await call('POST', `/jobs/${analyze.json.data.id}/cancel`);
+const noDesc = await call('POST', `/projects/${ex.id}/jobs`, { type: 'FEATURE', title: 'Dark mode' });
+check('feature without description → 400', noDesc.status === 400, noDesc.json);
+const feat = await call('POST', `/projects/${ex.id}/jobs`, { type: 'FEATURE', title: 'Add dark mode!', instructions: 'Users can switch theme in settings' });
+check('queue feature → branch name generated', feat.status === 201 && /^feature\/add-dark-mode-[0-9a-f]{6}$/.test(feat.json.data.branchName), feat.json);
+
+const w2 = await call('POST', '/workers/register', { name: `${unique} P2`, workspacePath: '/tmp/ws-p2' });
+const featClaim = await callAs(w2.json.data.id, 'GET', `/workers/${w2.json.data.id}/next?timeoutSec=5`);
+const fj = featClaim.json?.data?.job;
+check('worker receives feature with title, branch and project kind', fj?.type === 'FEATURE' && fj.title === 'Add dark mode!' && fj.branchName === feat.json.data.branchName && fj.project.kind === 'EXISTING' && fj.project.gitRepoUrl, featClaim.json);
+const badPr = await callAs(w2.json.data.id, 'POST', `/jobs/${fj.id}/complete`, { status: 'COMPLETED', prUrl: 'javascript:alert(1)' });
+check('complete with non-http prUrl → 400', badPr.status === 400, badPr.json);
+const doneFeat = await callAs(w2.json.data.id, 'POST', `/jobs/${fj.id}/complete`, { status: 'COMPLETED', summary: 'Added dark mode', prUrl: 'https://github.com/example/legacy-app/pull/7' });
+check('complete feature with prUrl', doneFeat.json?.data?.prUrl === 'https://github.com/example/legacy-app/pull/7', doneFeat.json);
+const bug = await call('POST', `/projects/${ex.id}/jobs`, { type: 'BUGFIX', title: 'Login fails with plus sign', instructions: 'Emails with + are rejected' });
+check('queue bugfix → fix/ branch', bug.status === 201 && /^fix\/login-fails-with-plus-sign-[0-9a-f]{6}$/.test(bug.json.data.branchName), bug.json);
+await call('POST', `/jobs/${bug.json.data.id}/cancel`);
+
+console.log('\nProject profile');
+check('profile is null before analysis', (await call('GET', `/projects/${ex.id}/profile`)).json?.data === null);
+const prof = await call('POST', `/projects/${ex.id}/profile`, { summary: 'Express + React app', techStack: 'TypeScript, Express, React', testCommand: 'npm test', defaultBranch: 'main' });
+check('agent saves profile → 201', prof.status === 201 && prof.json.data.testCommand === 'npm test', prof.json);
+const profBad = await call('PUT', `/projects/${ex.id}/profile`, { summary: '' });
+check('profile without summary → 400', profBad.status === 400);
+const profEdit = await call('PUT', `/projects/${ex.id}/profile`, { summary: 'Express + React app (edited)', conventions: 'Use 2 spaces', testCommand: 'npm test' });
+check('user edits profile', profEdit.json?.data?.summary.endsWith('(edited)') && profEdit.json.data.conventions === 'Use 2 spaces' && profEdit.json.data.techStack === null, profEdit.json);
+const exCtx = await call('GET', `/projects/${ex.id}/context`);
+check('context includes kind and profile', exCtx.json?.data?.project?.kind === 'EXISTING' && exCtx.json.data.profile?.summary.includes('edited'), exCtx.json?.data?.profile);
+check('project detail includes profile', (await call('GET', `/projects/${ex.id}`)).json?.data?.profile?.testCommand === 'npm test');
+
+console.log('\nEditable plan approval');
+const planBody = (tasks) => ({ projectId: project.id, type: 'PLAN_APPROVAL', title: 'Approve plan', description: 'Plan', payload: { tasks } });
+const badPlan = await call('POST', '/approvals', planBody([{ key: 'a', title: '' }]));
+check('plan task without title → 400', badPlan.status === 400, badPlan.json);
+const plan = await call('POST', '/approvals', planBody([
+  { key: 'setup', title: 'Setup repo', priority: 'HIGH' },
+  { key: 'api', title: 'Build API', dependsOnKeys: ['setup'], acceptanceCriteria: '- works' },
+  { key: 'extra', title: 'Remove me', dependsOnKeys: ['api'] },
+]));
+check('structured plan accepted', plan.status === 201 && plan.json.data.payload.tasks.length === 3, plan.json);
+const planId = plan.json.data.id;
+const before = (await call('GET', `/tasks?projectId=${project.id}`)).json.data.length;
+const emptyPlan = await call('POST', `/approvals/${planId}/respond`, { status: 'APPROVED', payload: { tasks: [] } });
+check('approving an empty plan → 400', emptyPlan.status === 400, emptyPlan.json);
+const cyclePlan = await call('POST', `/approvals/${planId}/respond`, { status: 'APPROVED', payload: { tasks: [{ key: 'a', title: 'A', dependsOnKeys: ['b'] }, { key: 'b', title: 'B', dependsOnKeys: ['a'] }] } });
+check('approving a plan with a cycle → 400', cyclePlan.status === 400, cyclePlan.json);
+check('failed approval leaves the request pending and creates no tasks', (await call('GET', `/approvals/${planId}`)).json.data.status === 'PENDING' && (await call('GET', `/tasks?projectId=${project.id}`)).json.data.length === before);
+// The user edits the plan: drops "extra", renames "api", raises its priority.
+const approvedPlan = await call('POST', `/approvals/${planId}/respond`, {
+  status: 'APPROVED',
+  response: 'Looks good',
+  payload: { tasks: [{ key: 'setup', title: 'Setup repo', priority: 'HIGH' }, { key: 'api', title: 'Build REST API (edited)', priority: 'CRITICAL', dependsOnKeys: ['setup'] }] },
+});
+check('approve edited plan → 200', approvedPlan.status === 200 && approvedPlan.json.data.status === 'APPROVED', approvedPlan.json);
+const planCreated = approvedPlan.json?.data?.payload?.createdTasks ?? [];
+check('AIDMP created exactly the approved tasks', planCreated.length === 2 && planCreated.map((t) => t.key).sort().join() === 'api,setup', planCreated);
+const planTasks = (await call('GET', `/tasks?projectId=${project.id}`)).json.data;
+const apiTask = planTasks.find((t) => t.title === 'Build REST API (edited)');
+check('edited title, priority and dependency were applied', apiTask?.priority === 'CRITICAL' && apiTask.dependencies.length === 1 && planTasks.length === before + 2 && !planTasks.some((t) => t.title === 'Remove me'), apiTask);
+const waited = await call('GET', `/approvals/${planId}/wait?timeoutSec=1`);
+check('wait returns the created tasks', waited.json?.data?.payload?.createdTasks?.length === 2);
+const plan2 = await call('POST', '/approvals', planBody([{ key: 'x', title: 'Should not exist' }]));
+await call('POST', `/approvals/${plan2.json.data.id}/respond`, { status: 'REJECTED', response: 'No' });
+check('rejected plan creates nothing', (await call('GET', `/tasks?projectId=${project.id}`)).json.data.length === before + 2);
+const legacy = await call('POST', '/approvals', { projectId: project.id, type: 'PLAN_APPROVAL', title: 'Text only plan', description: '1. a 2. b' });
+const legacyOk = await call('POST', `/approvals/${legacy.json.data.id}/respond`, { status: 'APPROVED' });
+check('text-only plan still approves (agent creates tasks)', legacyOk.status === 200 && legacyOk.json.data.status === 'APPROVED');
+await call('DELETE', `/workers/${w2.json.data.id}`);
+await call('DELETE', `/projects/${ex.id}`);
+
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);
 const t2After = await call('GET', `/tasks/${t2.json.data.id}`);

@@ -20,6 +20,7 @@ import {
   listApprovalsQuery,
   reportGitSchema,
   respondApprovalSchema,
+  saveProfileSchema,
   startExecutionSchema,
   waitQuery,
 } from '../validation/agent-ops.validation';
@@ -88,6 +89,9 @@ api.post('/tests/executions', validate({ body: createTestSchema }), quality.crea
 // ───────── Agent integration (used by the AIDMP MCP server / Kiro plugin) ─────────
 // Agent-only writes are protected by AGENT_API_TOKEN when it is set. Responding to approvals is a UI action.
 api.get('/projects/:id/context', validate({ params: idParams }), ops.projectContext);
+api.get('/projects/:id/profile', validate({ params: idParams }), ops.getProfile);
+api.put('/projects/:id/profile', validate({ params: idParams, body: saveProfileSchema }), ops.saveProfileByUser);
+api.post('/projects/:id/profile', requireAgentToken, validate({ params: idParams, body: saveProfileSchema }), ops.saveProfileByAgent);
 api.post('/projects/:id/activities', requireAgentToken, validate({ params: idParams, body: createActivitySchema }), ops.createActivity);
 api.get('/documents/:id/text', validate({ params: idParams }), ops.documentText);
 api.post('/tasks/bulk', requireAgentToken, validate({ body: bulkTasksSchema }), ops.bulkTasks);

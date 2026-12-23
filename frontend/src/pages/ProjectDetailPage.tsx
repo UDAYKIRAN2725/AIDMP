@@ -5,8 +5,9 @@ import { ArrowLeft, Bot, Download, ExternalLink, FileText, FolderOpen, ListTodo,
 import { TASK_STATUSES } from '@aidmp/shared';
 import { projectsApi, type ProjectInput } from '../api/endpoints';
 import { BuildPanel } from '../components/BuildPanel';
+import { ProfileCard } from '../components/ProfileCard';
 import { ProjectFormModal } from '../components/ProjectForm';
-import { StatusBadge } from '../components/ui/Badge';
+import { Badge, StatusBadge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Card, EmptyState, ErrorState, Loading, ProgressBar } from '../components/ui/Misc';
@@ -72,6 +73,7 @@ export function ProjectDetailPage() {
             <div className="flex items-center gap-3">
               <h1 className="text-lg font-semibold tracking-tight text-zinc-100">{p.name}</h1>
               <StatusBadge value={p.status} tones={projectStatusTone} />
+              {p.kind === 'EXISTING' && <Badge tone="cyan">Existing codebase</Badge>}
             </div>
             <p className="mt-1 max-w-3xl text-sm text-zinc-500">{p.description || 'No description'}</p>
           </div>
@@ -212,6 +214,7 @@ export function ProjectDetailPage() {
       </div>
 
       <BuildPanel project={p} />
+      {(p.kind === 'EXISTING' || p.profile) && <ProfileCard project={p} />}
 
       <Card title="Activity" bodyClassName="divide-y divide-line">
         {!activities?.length && <EmptyState title="No activity yet" />}

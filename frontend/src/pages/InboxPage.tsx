@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, CheckCircle2, GitPullRequest, HelpCircle, KeyRound, ListChecks, Split, XCircle } from 'lucide-react';
-import type { ApprovalRequest, ApprovalType } from '@aidmp/shared';
+import type { ApprovalRequest, ApprovalType, PlanPayload, PlanTask } from '@aidmp/shared';
+import { PlanEditor, planError, readPlan } from '../components/PlanEditor';
 import { approvalsApi } from '../api/endpoints';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -58,6 +59,11 @@ export function InboxPage() {
 function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; focused: boolean }) {
   const [choice, setChoice] = useState<string | null>(null);
   const [response, setResponse] = useState('');
+  // A structured plan can be edited before approval. A free-text plan is approved or rejected as is.
+  const [plan, setPlan] = useState<PlanTask[] | null>(() => (a.type === 'PLAN_APPROVAL' && a.status === 'PENDING' ? readPlan(a.payload) : null));
+  const planProblem = plan ? planError(plan) : null;
+  const createdTasks = ((a.payload as PlanPayload | null)?.createdTasks ?? []);
+  const { setProjectId } = useProjectScope();
   const ref = useRef<HTMLDivElement>(null);
   const qc = useQueryClient();
   const toast = useToast();
@@ -71,10 +77,12 @@ function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; foc
   }, [focused]);
 
   const respond = useMutation({
-    mutationFn: (status: 'APPROVED' | 'REJECTED' | 'ANSWERED') => approvalsApi.respond(a.id, { status, choice, response: response.trim() || null }),
+    mutationFn: (status: 'APPROVED' | 'REJECTED' | 'ANSWERED') => approvalsApi.respond(a.id, { status, choice, response: response.trim() || null, payload: status === 'APPROVED' && plan ? { tasks: plan } : undefined }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['approvals'] });
       qc.invalidateQueries({ queryKey: ['notifications'] });
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+      qc.invalidateQueries({ queryKey: ['project'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       toast.success('Response sent to the agent');
     },
@@ -117,6 +125,7 @@ function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; foc
 
       {pending ? (
         <div className="mt-4 space-y-3">
+          {plan && <PlanEditor value={plan} onChange={setPlan} />}
           {options.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {options.map((o) => (
@@ -136,6 +145,7 @@ function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; foc
             placeholder={a.type === 'QUESTION' ? 'Your answer…' : 'Optional note or instructions for the agent…'}
             className="input min-h-[64px]"
           />
+          {planProblem && <p className="text-right text-xs text-rose-300">{planProblem}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             {needsAnswer ? (
               <Button variant="primary" loading={respond.isPending} disabled={!choice && !response.trim()} onClick={() => respond.mutate('ANSWERED')}>
@@ -146,8 +156,8 @@ function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; foc
                 <Button variant="secondary" loading={respond.isPending} onClick={() => respond.mutate('REJECTED')}>
                   <XCircle className="h-4 w-4 text-rose-400" /> {a.type === 'ACCESS_REQUEST' ? "Can't provide" : 'Reject'}
                 </Button>
-                <Button variant="primary" loading={respond.isPending} onClick={() => respond.mutate('APPROVED')}>
-                  <CheckCircle2 className="h-4 w-4" /> {a.type === 'ACCESS_REQUEST' ? 'Done' : 'Approve'}
+                <Button variant="primary" loading={respond.isPending} disabled={!!planProblem} title={planProblem ?? undefined} onClick={() => respond.mutate('APPROVED')}>
+                  <CheckCircle2 className="h-4 w-4" /> {a.type === 'ACCESS_REQUEST' ? 'Done' : plan ? 'Approve and create tasks' : 'Approve'}
                 </Button>
               </>
             )}
@@ -156,6 +166,12 @@ function ApprovalCard({ approval: a, focused }: { approval: ApprovalRequest; foc
       ) : (
         <div className="mt-3 text-xs text-zinc-400">
           {a.choice && <div>Choice: <span className="text-zinc-200">{a.choice}</span></div>}
+          {createdTasks.length > 0 && (
+            <div className="mb-1">
+              <span className="text-zinc-200">{createdTasks.length} tasks created from the approved plan:</span> <span className="font-mono text-2xs text-zinc-500">{createdTasks.map((c) => `#${c.number}`).join(', ')}</span>
+              {' '}<Link to="/tasks" onClick={() => setProjectId(a.project.id)} className="text-accent hover:underline">View tasks</Link>
+            </div>
+          )}
           {a.response && <div className="whitespace-pre-wrap">Response: <span className="text-zinc-200">{a.response}</span></div>}
           <div className="text-2xs text-zinc-500">
             {a.respondedBy ? `by ${a.respondedBy} · ` : ''}

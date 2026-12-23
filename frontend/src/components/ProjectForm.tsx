@@ -6,7 +6,7 @@ import { Modal } from './ui/Modal';
 import { Field } from './ui/Misc';
 import { ApiError } from '../api/client';
 import type { ProjectInput } from '../api/endpoints';
-import { formatBytes, titleCase, toDateInput } from '../lib/format';
+import { cn, formatBytes, titleCase, toDateInput } from '../lib/format';
 
 const MAX_MB = 20;
 
@@ -22,6 +22,7 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
     name: initial?.name ?? '',
     description: initial?.description ?? '',
     status: initial?.status ?? 'PLANNING',
+    kind: initial?.kind ?? 'NEW_PRODUCT',
     gitRepoUrl: initial?.gitRepoUrl ?? '',
     startDate: toDateInput(initial?.startDate),
     expectedEndDate: toDateInput(initial?.expectedEndDate),
@@ -35,7 +36,8 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'Name is required';
     if (form.startDate && form.expectedEndDate && form.expectedEndDate < form.startDate) e.expectedEndDate = 'Must be on or after the start date';
-    if (form.gitRepoUrl && !/^https?:\/\/.+/i.test(form.gitRepoUrl)) e.gitRepoUrl = 'Must be an http(s) URL';
+    if (form.kind === 'EXISTING' && !form.gitRepoUrl?.trim()) e.gitRepoUrl = 'An existing codebase needs its repository URL';
+    else if (form.gitRepoUrl && !/^https?:\/\/.+/i.test(form.gitRepoUrl)) e.gitRepoUrl = 'Must be an http(s) URL';
     if (file) {
       if (!/\.(pdf|docx)$/i.test(file.name)) e.file = 'Only PDF or DOCX files';
       else if (file.size > MAX_MB * 1024 * 1024) e.file = `Max ${MAX_MB} MB`;
@@ -68,7 +70,7 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
       open={open}
       onClose={onClose}
       title={initial ? 'Edit project' : 'New project'}
-      description={initial ? undefined : 'Create a project manually, optionally attaching a Statement of Work.'}
+      description={initial ? undefined : 'Start a new product from a Statement of Work, or connect an existing codebase to add features and fix bugs.'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -82,6 +84,28 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
     >
       <form id="project-form" onSubmit={submit} className="space-y-4">
         {errors.form && <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{errors.form}</div>}
+        {!initial && (
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Project type">
+            {(
+              [
+                { value: 'NEW_PRODUCT', title: 'New product', text: 'Build from a Statement of Work' },
+                { value: 'EXISTING', title: 'Existing codebase', text: 'Add features and fix bugs in a repository' },
+              ] as const
+            ).map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={form.kind === o.value}
+                onClick={() => setForm((f) => ({ ...f, kind: o.value }))}
+                className={cn('rounded-md border p-3 text-left transition-colors', form.kind === o.value ? 'border-accent bg-accent-muted' : 'border-line bg-surface-2 hover:border-line-strong')}
+              >
+                <div className="text-sm font-medium text-zinc-100">{o.title}</div>
+                <div className="mt-0.5 text-2xs text-zinc-500">{o.text}</div>
+              </button>
+            ))}
+          </div>
+        )}
         <Field label="Project name *" error={errors.name}>
           <input className="input" value={form.name} onChange={set('name')} placeholder="e.g. Customer Portal Revamp" autoFocus maxLength={120} />
         </Field>
@@ -98,7 +122,7 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
               ))}
             </select>
           </Field>
-          <Field label="Git repository URL" error={errors.gitRepoUrl}>
+          <Field label={form.kind === 'EXISTING' ? 'Git repository URL *' : 'Git repository URL'} error={errors.gitRepoUrl}>
             <input className="input" value={form.gitRepoUrl} onChange={set('gitRepoUrl')} placeholder="https://github.com/org/repo" />
           </Field>
           <Field label="Start date" error={errors.startDate}>
@@ -109,7 +133,7 @@ export function ProjectFormModal({ open, onClose, initial, onSubmit }: Props) {
           </Field>
         </div>
         {!initial && (
-          <Field label="Statement of Work (optional)" error={errors.file} hint="PDF or DOCX, up to 20 MB. Stored in the project workspace; analysis comes in a later phase.">
+          <Field label={form.kind === 'EXISTING' ? 'Requirements document (optional)' : 'Statement of Work (optional)'} error={errors.file} hint="PDF or DOCX, up to 20 MB. Stored in the project workspace; analysis comes in a later phase.">
             {file ? (
               <div className="flex items-center justify-between rounded-md border border-line bg-surface-2 px-3 py-2 text-sm">
                 <span className="truncate text-zinc-200">{file.name}</span>

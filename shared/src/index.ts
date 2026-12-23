@@ -46,11 +46,48 @@ export interface ProjectDocument {
   createdAt: string;
 }
 
+export const PROJECT_KINDS = ['NEW_PRODUCT', 'EXISTING'] as const;
+export type ProjectKind = (typeof PROJECT_KINDS)[number];
+
+/** What the agent learned about an existing codebase. Editable by the user. */
+export interface ProjectProfile {
+  id: string;
+  projectId: string;
+  summary: string;
+  techStack: string | null;
+  structure: string | null;
+  conventions: string | null;
+  buildCommand: string | null;
+  testCommand: string | null;
+  runCommand: string | null;
+  defaultBranch: string | null;
+  analyzedByJobId: string | null;
+  updatedAt: string;
+}
+
+/** One task of a proposed plan, editable in the Inbox before approval. */
+export interface PlanTask {
+  key: string;
+  title: string;
+  description?: string | null;
+  acceptanceCriteria?: string | null;
+  priority?: Priority;
+  assigneeId?: string | null;
+  dependsOnKeys?: string[];
+}
+
+export interface PlanPayload {
+  tasks: PlanTask[];
+  /** Filled in by AIDMP after approval: the tasks it created. */
+  createdTasks?: { key: string; id: string; number: number }[];
+}
+
 export interface Project {
   id: string;
   name: string;
   description: string | null;
   status: ProjectStatus;
+  kind: ProjectKind;
   gitRepoUrl: string | null;
   startDate: string | null;
   expectedEndDate: string | null;
@@ -69,6 +106,7 @@ export interface ProjectDetail extends Project {
   taskBreakdown: Record<TaskStatus, number>;
   agents: AgentSummary[];
   gitRepository: GitRepositoryInfo | null;
+  profile: ProjectProfile | null;
 }
 
 export interface AgentRef {
@@ -318,7 +356,8 @@ export interface ApprovalRequest {
 
 export const JOB_STATUSES = ['QUEUED', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
-export type JobType = 'BUILD_PROJECT';
+export const JOB_TYPES = ['BUILD_PROJECT', 'ANALYZE_REPO', 'FEATURE', 'BUGFIX'] as const;
+export type JobType = (typeof JOB_TYPES)[number];
 
 /** A coding-agent session (for example one Kiro chat) that takes jobs from AIDMP. */
 export interface Worker {
@@ -337,7 +376,10 @@ export interface Job {
   projectId: string;
   type: JobType;
   status: JobStatus;
+  title: string | null;
   instructions: string | null;
+  branchName: string | null;
+  prUrl: string | null;
   pauseRequested: boolean;
   cancelRequested: boolean;
   summary: string | null;

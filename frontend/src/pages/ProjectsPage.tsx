@@ -5,7 +5,7 @@ import { CalendarDays, FileText, GitBranch, LayoutGrid, List, Plus, Search } fro
 import { PROJECT_STATUSES, type Project } from '@aidmp/shared';
 import { projectsApi, type ProjectInput } from '../api/endpoints';
 import { ProjectFormModal } from '../components/ProjectForm';
-import { StatusBadge } from '../components/ui/Badge';
+import { Badge, StatusBadge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { EmptyState, ErrorState, Loading, PageHeader, ProgressBar, Select, Tabs } from '../components/ui/Misc';
 import { useToast } from '../components/ui/Toast';
@@ -103,7 +103,10 @@ function ProjectCard({ project: p }: { project: Project }) {
     <Link to={`/projects/${p.id}`} className="card group flex flex-col p-4 transition-colors hover:border-line-strong hover:bg-surface-2">
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-medium text-zinc-100 group-hover:text-white">{p.name}</h3>
-        <StatusBadge value={p.status} tones={projectStatusTone} />
+        <div className="flex shrink-0 items-center gap-1.5">
+          {p.kind === 'EXISTING' && <Badge tone="cyan">Existing</Badge>}
+          <StatusBadge value={p.status} tones={projectStatusTone} />
+        </div>
       </div>
       <p className="mt-1.5 line-clamp-2 min-h-[2.5rem] text-xs text-zinc-500">{p.description || 'No description'}</p>
       <div className="mt-4">
