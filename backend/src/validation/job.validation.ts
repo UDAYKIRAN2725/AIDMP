@@ -19,10 +19,16 @@ export const registerWorkerSchema = z.object({
   name: z.string().trim().min(1).max(80),
   workspacePath: z.string().trim().max(500).default(''),
   kind: z.string().trim().min(1).max(30).default('kiro-ide'),
+  /** How often the session pings AIDMP on its own. Lets AIDMP tell a dead session from a busy one. */
+  heartbeatSec: z.coerce.number().int().min(1).max(300).optional(),
 });
 
 /** Long-poll waits stay under 55 s so one MCP tool call never runs long. */
-export const nextJobQuery = z.object({ timeoutSec: z.coerce.number().int().min(1).max(55).default(50) });
+export const nextJobQuery = z.object({
+  timeoutSec: z.coerce.number().int().min(1).max(55).default(50),
+  /** Only take jobs for this project. Lets a session that works in one project's folder ignore the others. */
+  projectId: optionalUuid,
+});
 export const checkpointQuery = z.object({ timeoutSec: z.coerce.number().int().min(1).max(55).default(30) });
 
 export const completeJobSchema = z.object({

@@ -96,10 +96,36 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 | POST | `/jobs/:id/requeue` | UI: give a job whose agent went offline back to the queue |
 | GET | `/workers` | Agent sessions with `online` and their current job |
 | DELETE | `/workers/:id` | Remove a session. Refused (409) while it has an active job. |
-| POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. |
-| GET 🔒 | `/workers/:id/next?timeoutSec=50` | Long-poll (max 55 s). Returns `{ job, resumed }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker. |
+| POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind?, heartbeatSec? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. `heartbeatSec` (1 to 300) is how often the session promises to ping `/heartbeat`. |
+| POST 🔒 | `/workers/:id/heartbeat` | Keep-alive, sent by the plugin on a timer. 404 means AIDMP no longer knows the session, so the plugin registers again. |
+| GET 🔒 | `/workers/:id/next?timeoutSec=50&projectId=` | Long-poll (max 55 s). Returns `{ job, resumed, settings }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker, and carries `attempt`, `maxAttempts` and `recoveryNote`. `projectId` limits the pickup to one project's jobs. |
 | GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue, settings, newNotes }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. `newNotes` are the user's notes written since the last checkpoint (each is delivered once). Notes and settings changes wait while the job is paused. |
 | POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary?, prUrl? }`. `prUrl` (http/https) is the pull request an agent opened for a feature or bugfix. |
+
+### Reliability: lost sessions, recovery and time limits
+
+**Online or lost.** A session that sends heartbeats counts as offline after 3 missed beats, but never sooner than 60 seconds. A session that doesn't (an older plugin) counts as offline after 180 seconds without any request. Any agent request with the `X-AIDMP-Worker` header also counts as a sign of life.
+
+**Recovery.** Every 30 seconds AIDMP looks for `RUNNING` or `PAUSED` jobs whose session has been offline for another 120 seconds (the grace period). For each one it:
+- **cancels** the job if the user had asked to stop it;
+- **fails** it if it was already picked up 3 times (`MAX_JOB_ATTEMPTS`), so a job that keeps losing its session can't loop forever;
+- otherwise **requeues** it with a `recoveryNote`. A paused job stays pause-requested, so the next session pauses at its first checkpoint.
+
+Recovery also resets tasks left `IN_PROGRESS`, `IN_REVIEW` or `TESTING` to `TO DO`, closes executions the dead session left open (as `FAILED`), sets the project's `WORKING`/`WAITING` agents back to `IDLE`, and writes an activity entry. `POST /jobs/:id/requeue` does the same by hand, even if the automatic attempts are used up, and is refused while the session is still online (409). A job that fails this way appears in notifications for a day.
+
+**Two guards against false alarms.** After AIDMP starts, nothing is recovered until sessions have had time to check in. If the check detects that the clock jumped (the computer was asleep), it pauses again for the same time.
+
+**Run-time limit.** The project setting `maxRunMinutes` pauses a running job at its next checkpoint once it has run that long: `status` becomes `PAUSED` with `pauseReason: TIME_LIMIT`. Resuming starts a fresh window. A pause from the user has `pauseReason: USER`.
+
+**Decisions made while nobody listened.** `GET /projects/:id/context` includes `recentDecisions`: the approvals answered in the last 24 hours, so a new session sees answers the previous one never received.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `WORKER_ONLINE_WINDOW_SEC` | 180 | Offline threshold for sessions without heartbeats |
+| `WORKER_MIN_WINDOW_SEC` | 60 | Lower bound of the offline threshold for sessions with heartbeats |
+| `RECOVERY_GRACE_SEC` | 120 | Extra time offline before a job is recovered |
+| `REAPER_INTERVAL_SEC` | 30 | How often recovery runs. `0` turns automatic recovery off. |
+| `MAX_JOB_ATTEMPTS` | 3 | Pickups before a job whose session keeps getting lost is failed |
 
 ### Agent settings and notes (steering from the UI)
 
@@ -108,7 +134,7 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/projects/:id/settings` | `{ autonomy, maxFixAttempts, featureBranchPrefix, bugfixBranchPrefix, baseBranch, guidelines }` with defaults applied |
-| PUT | `/projects/:id/settings` | Partial update. `autonomy`: `CAUTIOUS`, `STANDARD` (default) or `HANDS_OFF`. `maxFixAttempts`: 1 to 5 (default 2). Prefixes: lowercase letters, numbers, `.`, `-`, `_` and `/` (defaults `feature` and `fix`); new feature and bugfix jobs use them for the branch name. `baseBranch`: a valid branch name, or `""` to clear. `guidelines`: standing instructions, up to 5000 characters. |
+| PUT | `/projects/:id/settings` | Partial update. `autonomy`: `CAUTIOUS`, `STANDARD` (default) or `HANDS_OFF`. `maxFixAttempts`: 1 to 5 (default 2). Prefixes: lowercase letters, numbers, `.`, `-`, `_` and `/` (defaults `feature` and `fix`); new feature and bugfix jobs use them for the branch name. `baseBranch`: a valid branch name, or `""` to clear. `maxRunMinutes`: 1 to 1440, or `null`/`""` for no limit (see Reliability). `guidelines`: standing instructions, up to 5000 characters. |
 
 **Notes** are messages between the user and the agent, on a task or on the whole project. A user note reaches the agent at its next job checkpoint, exactly once.
 

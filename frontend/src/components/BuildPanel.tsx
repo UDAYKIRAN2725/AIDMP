@@ -242,17 +242,28 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
                 {jobLabel(active)}
               </Badge>
               <span className="text-sm font-medium text-zinc-200">{jobName(active)}</span>
+              {active.recoveryNote && (
+                <Badge tone="amber" className="ml-auto">
+                  Attempt {Math.min(active.attempts + (active.status === 'QUEUED' ? 1 : 0), active.maxAttempts)} of {active.maxAttempts}
+                </Badge>
+              )}
             </div>
             <p className="mt-1 text-xs text-zinc-400">
               {active.status === 'QUEUED' ? `Queued ${timeAgo(active.createdAt)}. Waiting for a Kiro session.` : `Started ${timeAgo(active.startedAt)} by ${active.worker?.name ?? 'an agent'}`}
             </p>
+            {active.status === 'PAUSED' && active.pauseReason === 'TIME_LIMIT' && (
+              <p className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-200">
+                Paused automatically: the run-time limit was reached. Resume to give the agent another window, or stop it.
+              </p>
+            )}
+            {active.recoveryNote && <p className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-200">{active.recoveryNote}</p>}
             {active.branchName && (
               <p className="mt-1.5 inline-flex items-center gap-1.5 font-mono text-2xs text-zinc-400">
                 <GitBranch className="h-3 w-3" /> {active.branchName}
               </p>
             )}
             {active.instructions && <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-zinc-400">{active.instructions}</p>}
-            {workerGone && <p className="mt-2 text-xs text-amber-300">The agent session went offline. Reopen Kiro and send the connect message, or requeue the job for another session.</p>}
+            {workerGone && <p className="mt-2 text-xs text-amber-300">The agent session went offline. If it stays offline, AIDMP takes the job back automatically. You can also reopen Kiro and send the connect message, or requeue the job now.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {active.status === 'RUNNING' && !active.pauseRequested && !active.cancelRequested && (
                 <Button size="sm" loading={act.isPending} onClick={() => act.mutate(() => jobsApi.pause(active.id))}>
@@ -314,6 +325,7 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
                         {titleCase(j.status)}
                       </Badge>
                       <span className="min-w-0 flex-1 truncate text-zinc-300">{jobName(j)}</span>
+                      {j.attempts > 1 && <span className="shrink-0 text-2xs text-amber-300">{j.attempts} attempts</span>}
                       <span className="shrink-0 text-2xs text-zinc-500">{formatDateTime(j.finishedAt ?? j.createdAt)}</span>
                     </div>
                     {(j.summary || j.branchName || pr) && (

@@ -169,6 +169,8 @@ export const saveSettingsSchema = z.object({
   featureBranchPrefix: branchPrefix.optional(),
   bugfixBranchPrefix: branchPrefix.optional(),
   baseBranch,
+  /** Minutes before a running job is paused automatically. null or empty clears the limit. */
+  maxRunMinutes: z.preprocess((v) => (v === '' ? null : v), z.union([z.null(), z.coerce.number().int().min(1, 'At least 1 minute').max(1440, 'At most 24 hours')]).optional()),
   guidelines: nullableText(5000),
 });
 

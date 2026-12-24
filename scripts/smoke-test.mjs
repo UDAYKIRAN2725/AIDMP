@@ -476,6 +476,38 @@ await callAs(wid3, 'POST', `/jobs/${jid3}/complete`, { status: 'COMPLETED', summ
 await call('DELETE', `/workers/${wid3}`);
 await call('DELETE', `/projects/${p3.id}`);
 
+console.log('\nReliability: heartbeat, attempts, time limit, recent decisions');
+const hbW = await call('POST', '/workers/register', { name: `${unique} HB`, workspacePath: '/tmp/ws-hb', heartbeatSec: 30 });
+check('register with heartbeatSec', hbW.status === 201, hbW.json);
+const hbBad = await call('POST', '/workers/register', { name: `${unique} HB2`, heartbeatSec: 0 });
+check('heartbeatSec of 0 → 400', hbBad.status === 400);
+const beat = await call('POST', `/workers/${hbW.json.data.id}/heartbeat`);
+check('POST /workers/:id/heartbeat → 200', beat.status === 200 && beat.json.data.ok === true, beat.json);
+check('heartbeat for an unknown worker → 404 (the plugin registers again)', (await call('POST', '/workers/00000000-0000-0000-0000-000000000000/heartbeat')).status === 404);
+
+check('run limit of 0 → 400', (await call('PUT', `/projects/${project.id}/settings`, { maxRunMinutes: 0 })).status === 400);
+check('run limit above 24 h → 400', (await call('PUT', `/projects/${project.id}/settings`, { maxRunMinutes: 1441 })).status === 400);
+check('run limit saved', (await call('PUT', `/projects/${project.id}/settings`, { maxRunMinutes: 90 })).json?.data?.maxRunMinutes === 90);
+check('empty run limit clears it', (await call('PUT', `/projects/${project.id}/settings`, { maxRunMinutes: '' })).json?.data?.maxRunMinutes === null);
+
+const hbJob = await call('POST', `/projects/${project.id}/jobs`, {});
+const hbClaim = await callAs(hbW.json.data.id, 'GET', `/workers/${hbW.json.data.id}/next?timeoutSec=5`);
+check('first pickup is attempt 1 with no recovery note', hbClaim.json?.data?.job?.attempt === 1 && hbClaim.json.data.job.maxAttempts === 3 && hbClaim.json.data.job.recoveryNote === null, hbClaim.json?.data?.job);
+await call('POST', `/jobs/${hbJob.json.data.id}/pause`);
+await callAs(hbW.json.data.id, 'GET', `/jobs/${hbJob.json.data.id}/checkpoint?timeoutSec=1`);
+const hbPaused = await call('GET', `/jobs/${hbJob.json.data.id}`);
+check('user pause records its reason; job shows attempts', hbPaused.json?.data?.pauseReason === 'USER' && hbPaused.json.data.attempts === 1 && hbPaused.json.data.maxAttempts === 3, hbPaused.json?.data);
+const hbRes = await call('POST', `/jobs/${hbJob.json.data.id}/resume`);
+check('resume clears the pause reason', hbRes.json?.data?.pauseReason === null && hbRes.json.data.status === 'RUNNING', hbRes.json?.data);
+check('requeue refused while the session is online → 409', (await call('POST', `/jobs/${hbJob.json.data.id}/requeue`)).status === 409);
+
+const decision = await call('POST', '/approvals', { projectId: project.id, type: 'DECISION', title: 'Which logger?', options: ['pino', 'winston'] });
+await call('POST', `/approvals/${decision.json.data.id}/respond`, { status: 'ANSWERED', choice: 'pino' });
+const ctxD = await call('GET', `/projects/${project.id}/context`);
+check('context lists recent decisions for a resumed session', ctxD.json?.data?.recentDecisions?.some((d) => d.title === 'Which logger?' && d.choice === 'pino'), ctxD.json?.data?.recentDecisions);
+await callAs(hbW.json.data.id, 'POST', `/jobs/${hbJob.json.data.id}/complete`, { status: 'COMPLETED' });
+await call('DELETE', `/workers/${hbW.json.data.id}`);
+
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);
 const t2After = await call('GET', `/tasks/${t2.json.data.id}`);

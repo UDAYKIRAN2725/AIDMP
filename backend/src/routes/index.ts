@@ -130,6 +130,7 @@ api.get('/workers', jobCtl.listWorkers);
 api.delete('/workers/:id', validate({ params: idParams }), jobCtl.removeWorker);
 
 api.post('/workers/register', requireAgentToken, validate({ body: registerWorkerSchema }), jobCtl.registerWorker);
+api.post('/workers/:id/heartbeat', requireAgentToken, validate({ params: idParams }), jobCtl.heartbeat);
 api.get('/workers/:id/next', requireAgentToken, validate({ params: idParams, query: nextJobQuery }), jobCtl.nextJob);
 api.get('/jobs/:id/checkpoint', requireAgentToken, validate({ params: idParams, query: checkpointQuery }), jobCtl.checkpoint);
 api.post('/jobs/:id/complete', requireAgentToken, validate({ params: idParams, body: completeJobSchema }), jobCtl.complete);

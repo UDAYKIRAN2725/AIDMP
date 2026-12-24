@@ -12,6 +12,7 @@ export async function globalSearch(q: string) {
 
 /** Notifications are derived from current state (unresolved serious errors, failed agents/tasks). */
 export async function getNotifications() {
+  const failedJobs = await prisma.job.findMany({ where: { status: 'FAILED', finishedAt: { gt: new Date(Date.now() - 24 * 3600_000) } }, orderBy: { finishedAt: 'desc' }, take: 5, include: { project: { select: { id: true, name: true } } } });
   const [approvals, errors, agents, tasks] = await Promise.all([
     prisma.approvalRequest.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' }, take: 10, include: { project: { select: { name: true } } } }),
     prisma.errorLog.findMany({ where: { resolved: false, severity: { in: ['HIGH', 'CRITICAL'] } }, orderBy: { createdAt: 'desc' }, take: 5, include: { project: { select: { name: true } } } }),
@@ -19,6 +20,7 @@ export async function getNotifications() {
     prisma.task.findMany({ where: { status: 'FAILED' }, orderBy: { updatedAt: 'desc' }, take: 3, include: { project: { select: { name: true } } } }),
   ]);
   const items = [
+    ...failedJobs.map((j) => ({ id: `j-${j.id}`, kind: 'job' as const, title: `Job failed: ${j.title ?? j.type.toLowerCase().replace('_', ' ')}`.slice(0, 90), detail: `HIGH · ${j.project.name}`, severity: 'HIGH' as const, createdAt: j.finishedAt ?? j.updatedAt, link: `/projects/${j.project.id}` })),
     ...approvals.map((a) => ({ id: `ap-${a.id}`, kind: 'approval' as const, title: `Needs your input: ${a.title}`.slice(0, 90), detail: a.project.name, severity: 'HIGH' as const, createdAt: a.createdAt, link: `/inbox?id=${a.id}` })),
     ...errors.map((e) => ({ id: `e-${e.id}`, kind: 'error' as const, title: e.message.slice(0, 90), detail: `${e.severity} · ${e.project.name}`, severity: e.severity, createdAt: e.createdAt, link: '/testing' })),
     ...agents.map((a) => ({ id: `a-${a.id}`, kind: 'agent' as const, title: `Agent ${a.name} failed`, detail: 'Execution failed', severity: 'HIGH' as const, createdAt: a.lastActivityAt ?? a.updatedAt, link: `/agents/${a.id}` })),

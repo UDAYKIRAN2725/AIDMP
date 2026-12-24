@@ -129,6 +129,7 @@ export interface SettingsInput {
   featureBranchPrefix?: string;
   bugfixBranchPrefix?: string;
   baseBranch?: string | null;
+  maxRunMinutes?: number | null;
   guidelines?: string | null;
 }
 

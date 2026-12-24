@@ -14,6 +14,14 @@ const LEVELS: Record<AutonomyLevel, { title: string; text: string }> = {
   HANDS_OFF: { title: 'Hands-off', text: 'Decides minor choices itself. Still asks for the plan, credentials, destructive actions and pushes.' },
 };
 
+const RUN_LIMITS = [
+  { value: '30', label: '30 minutes' },
+  { value: '60', label: '1 hour' },
+  { value: '120', label: '2 hours' },
+  { value: '240', label: '4 hours' },
+  { value: '480', label: '8 hours' },
+];
+
 /** The rules the agent follows on this project. It reads them with the project context and at every checkpoint. */
 export function AgentSettingsModal({ project, onClose }: { project: ProjectDetail; onClose: () => void }) {
   const s = project.settings;
@@ -22,6 +30,7 @@ export function AgentSettingsModal({ project, onClose }: { project: ProjectDetai
   const [featurePrefix, setFeaturePrefix] = useState(s.featureBranchPrefix);
   const [bugfixPrefix, setBugfixPrefix] = useState(s.bugfixBranchPrefix);
   const [baseBranch, setBaseBranch] = useState(s.baseBranch ?? '');
+  const [maxRun, setMaxRun] = useState(s.maxRunMinutes ? String(s.maxRunMinutes) : '');
   const [guidelines, setGuidelines] = useState(s.guidelines ?? '');
   const [error, setError] = useState('');
   const qc = useQueryClient();
@@ -35,6 +44,7 @@ export function AgentSettingsModal({ project, onClose }: { project: ProjectDetai
         featureBranchPrefix: featurePrefix,
         bugfixBranchPrefix: bugfixPrefix,
         baseBranch: baseBranch.trim() || null,
+        maxRunMinutes: maxRun ? Number(maxRun) : null,
         guidelines: guidelines.trim() || null,
       }),
     onSuccess: () => {
@@ -105,6 +115,18 @@ export function AgentSettingsModal({ project, onClose }: { project: ProjectDetai
             <input className="input font-mono" value={bugfixPrefix} onChange={(e) => setBugfixPrefix(e.target.value)} maxLength={30} />
           </Field>
         </div>
+
+        <Field label="Run-time limit" hint="The job pauses by itself after this long, and you choose whether it goes on. Resuming starts a new window.">
+          <select className="input" value={maxRun} onChange={(e) => setMaxRun(e.target.value)}>
+            <option value="">No limit</option>
+            {RUN_LIMITS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+            {maxRun && !RUN_LIMITS.some((o) => o.value === maxRun) && <option value={maxRun}>{maxRun} minutes</option>}
+          </select>
+        </Field>
 
         <Field label="Guidelines for the agent" hint="Standing instructions it follows on every job, for example: use pnpm, never touch /legacy, write tests with Vitest.">
           <textarea className="input min-h-[96px]" value={guidelines} onChange={(e) => setGuidelines(e.target.value)} maxLength={5000} />

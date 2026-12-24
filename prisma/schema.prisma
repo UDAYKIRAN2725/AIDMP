@@ -426,6 +426,8 @@ model ProjectSettings {
   bugfixBranchPrefix  String        @default("fix")
   /// Branch new work starts from. Empty = the repository's default branch.
   baseBranch          String?
+  /// Pause a job automatically after this many minutes of running. Null = no limit. Resuming starts a new window.
+  maxRunMinutes       Int?
   /// Standing instructions for the agent on this project, e.g. "use pnpm; never touch /legacy".
   guidelines          String?
   createdAt           DateTime      @default(now())
@@ -486,6 +488,8 @@ model Worker {
   name          String
   kind          String   @default("kiro-ide")
   workspacePath String   @default("")
+  /// How often the agent session promises to ping AIDMP. Null for older plugins that only ping when they call a tool.
+  heartbeatSec  Int?
   lastSeenAt    DateTime @default(now())
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -510,6 +514,14 @@ model Job {
   branchName      String?
   /// Pull request (or compare) link recorded when the job finishes.
   prUrl           String?
+  /// How many times a worker has picked this job up. A job that keeps losing its session is failed after a limit.
+  attempts        Int       @default(0)
+  /// Tells the next session what happened to the previous one (set when a job is recovered).
+  recoveryNote    String?
+  /// Why the job is paused: USER, or TIME_LIMIT when the project's run-time limit was reached.
+  pauseReason     String?
+  /// Start of the current run-time window. Reset on pickup and on resume, so a resume grants a fresh window.
+  runBaselineAt   DateTime?
   workerId        String?   @db.Uuid
   pauseRequested  Boolean   @default(false)
   cancelRequested Boolean   @default(false)

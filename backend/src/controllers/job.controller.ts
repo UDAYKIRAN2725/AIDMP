@@ -49,9 +49,9 @@ export const registerWorker = asyncHandler(async (req, res) => {
   res.status(201).json({ data: await workers.registerWorker(req.body) });
 });
 export const nextJob = asyncHandler(async (req, res) => {
-  const { timeoutSec } = getQuery<{ timeoutSec: number }>(req);
+  const { timeoutSec, projectId } = getQuery<{ timeoutSec: number; projectId?: string }>(req);
   const signal = disconnectSignal(req);
-  const result = await jobs.claimNextJob(req.params.id, timeoutSec, signal);
+  const result = await jobs.claimNextJob(req.params.id, timeoutSec, signal, projectId);
   if (!signal.aborted) res.json({ data: result });
 });
 export const checkpoint = asyncHandler(async (req, res) => {
@@ -62,4 +62,8 @@ export const checkpoint = asyncHandler(async (req, res) => {
 });
 export const complete = asyncHandler(async (req, res) => {
   res.json({ data: await jobs.completeJob(req.params.id, workerHeader(req), req.body) });
+});
+
+export const heartbeat = asyncHandler(async (req, res) => {
+  res.json({ data: await workers.heartbeat(req.params.id) });
 });

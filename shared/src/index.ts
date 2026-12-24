@@ -57,6 +57,8 @@ export interface ProjectSettings {
   featureBranchPrefix: string;
   bugfixBranchPrefix: string;
   baseBranch: string | null;
+  /** Pause a running job after this many minutes. Null = no limit. */
+  maxRunMinutes: number | null;
   guidelines: string | null;
 }
 
@@ -350,7 +352,7 @@ export interface SearchResults {
 
 export interface NotificationItem {
   id: string;
-  kind: 'error' | 'agent' | 'task' | 'approval';
+  kind: 'error' | 'agent' | 'task' | 'approval' | 'job';
   title: string;
   detail: string;
   severity: Severity;
@@ -412,6 +414,13 @@ export interface Job {
   pauseRequested: boolean;
   cancelRequested: boolean;
   summary: string | null;
+  /** Times a worker picked the job up, and the limit after which a job that keeps losing its session is failed. */
+  attempts: number;
+  maxAttempts: number;
+  /** Set when the job was recovered after its agent session was lost. */
+  recoveryNote: string | null;
+  /** USER, or TIME_LIMIT when the run-time limit paused the job. */
+  pauseReason: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;

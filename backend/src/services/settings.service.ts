@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   featureBranchPrefix: 'feature',
   bugfixBranchPrefix: 'fix',
   baseBranch: null as string | null,
+  maxRunMinutes: null as number | null,
   guidelines: null as string | null,
 };
 
@@ -19,6 +20,7 @@ export interface SettingsInput {
   featureBranchPrefix?: string;
   bugfixBranchPrefix?: string;
   baseBranch?: string | null;
+  maxRunMinutes?: number | null;
   guidelines?: string | null;
 }
 
@@ -29,6 +31,7 @@ const toDto = (projectId: string, s: ProjectSettings | null) => ({
   featureBranchPrefix: s?.featureBranchPrefix ?? DEFAULT_SETTINGS.featureBranchPrefix,
   bugfixBranchPrefix: s?.bugfixBranchPrefix ?? DEFAULT_SETTINGS.bugfixBranchPrefix,
   baseBranch: s?.baseBranch ?? null,
+  maxRunMinutes: s?.maxRunMinutes ?? null,
   guidelines: s?.guidelines ?? null,
 });
 

@@ -1,11 +1,23 @@
 import type { Job, Project, Worker } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { env } from '../config/env';
 import { conflict, notFound } from '../lib/errors';
 
-/** A worker that hasn't called AIDMP for this long is shown as offline. Agents call AIDMP often while working. */
-export const WORKER_ONLINE_WINDOW_MS = 3 * 60_000;
 
-export const isOnline = (w: Pick<Worker, 'lastSeenAt'>) => Date.now() - w.lastSeenAt.getTime() < WORKER_ONLINE_WINDOW_MS;
+/**
+ * How long without a ping before a worker counts as offline. A session that sends heartbeats is judged by its own
+ * promise (3 missed beats). One that doesn't (older plugin) gets the long window, because it only pings when it
+ * calls a tool and can be busy for minutes.
+ */
+export const onlineWindowMs = (w: Pick<Worker, 'heartbeatSec'>) =>
+  (w.heartbeatSec ? Math.max(w.heartbeatSec * 3, env.WORKER_MIN_WINDOW_SEC) : env.WORKER_ONLINE_WINDOW_SEC) * 1000;
+
+const silentForMs = (w: Pick<Worker, 'lastSeenAt'>) => Date.now() - w.lastSeenAt.getTime();
+
+export const isOnline = (w: Pick<Worker, 'lastSeenAt' | 'heartbeatSec'>) => silentForMs(w) < onlineWindowMs(w);
+
+/** Offline for longer than the recovery grace: its job can be taken back. */
+export const isLost = (w: Pick<Worker, 'lastSeenAt' | 'heartbeatSec'>) => silentForMs(w) >= onlineWindowMs(w) + env.RECOVERY_GRACE_SEC * 1000;
 
 export function toWorkerDto(w: Worker, currentJob?: (Job & { project: Pick<Project, 'id' | 'name'> }) | null) {
   return {
@@ -22,11 +34,11 @@ export function toWorkerDto(w: Worker, currentJob?: (Job & { project: Pick<Proje
 }
 
 /** Same (name, workspacePath) always maps to the same worker, so a new chat in the same folder reconnects. */
-export async function registerWorker(input: { name: string; workspacePath: string; kind: string }) {
+export async function registerWorker(input: { name: string; workspacePath: string; kind: string; heartbeatSec?: number }) {
   const worker = await prisma.worker.upsert({
     where: { name_workspacePath: { name: input.name, workspacePath: input.workspacePath } },
-    create: { ...input, lastSeenAt: new Date() },
-    update: { kind: input.kind, lastSeenAt: new Date() },
+    create: { ...input, heartbeatSec: input.heartbeatSec ?? null, lastSeenAt: new Date() },
+    update: { kind: input.kind, heartbeatSec: input.heartbeatSec ?? null, lastSeenAt: new Date() },
   });
   const current = await prisma.job.findFirst({
     where: { workerId: worker.id, status: { in: ['RUNNING', 'PAUSED'] } },
@@ -60,5 +72,12 @@ export async function deleteWorker(id: string) {
 
 /** Marks a worker as seen. Called for every agent request that carries the X-AIDMP-Worker header. */
 export async function touchWorker(id: string) {
-  await prisma.worker.updateMany({ where: { id }, data: { lastSeenAt: new Date() } });
+  const { count } = await prisma.worker.updateMany({ where: { id }, data: { lastSeenAt: new Date() } });
+  return count;
+}
+
+/** The plugin's explicit keep-alive. 404 tells it the session was removed, so it registers again. */
+export async function heartbeat(id: string) {
+  if ((await touchWorker(id)) === 0) throw notFound('Worker');
+  return { ok: true };
 }
