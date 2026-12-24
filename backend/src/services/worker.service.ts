@@ -1,8 +1,7 @@
 import type { Job, Project, Worker } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { env } from '../config/env';
-import { conflict, notFound } from '../lib/errors';
-
+import { badRequest, conflict, notFound } from '../lib/errors';
 
 /**
  * How long without a ping before a worker counts as offline. A session that sends heartbeats is judged by its own
@@ -19,7 +18,9 @@ export const isOnline = (w: Pick<Worker, 'lastSeenAt' | 'heartbeatSec'>) => sile
 /** Offline for longer than the recovery grace: its job can be taken back. */
 export const isLost = (w: Pick<Worker, 'lastSeenAt' | 'heartbeatSec'>) => silentForMs(w) >= onlineWindowMs(w) + env.RECOVERY_GRACE_SEC * 1000;
 
-export function toWorkerDto(w: Worker, currentJob?: (Job & { project: Pick<Project, 'id' | 'name'> }) | null) {
+type WorkerWithProject = Worker & { project?: Pick<Project, 'id' | 'name'> | null };
+
+export function toWorkerDto(w: WorkerWithProject, currentJob?: (Job & { project: Pick<Project, 'id' | 'name'> }) | null) {
   return {
     id: w.id,
     name: w.name,
@@ -27,18 +28,32 @@ export function toWorkerDto(w: Worker, currentJob?: (Job & { project: Pick<Proje
     workspacePath: w.workspacePath,
     lastSeenAt: w.lastSeenAt,
     online: isOnline(w),
+    projectId: w.projectId,
+    project: w.project ? { id: w.project.id, name: w.project.name } : null,
     currentJob: currentJob
       ? { id: currentJob.id, status: currentJob.status, type: currentJob.type, project: currentJob.project }
       : null,
   };
 }
 
-/** Same (name, workspacePath) always maps to the same worker, so a new chat in the same folder reconnects. */
-export async function registerWorker(input: { name: string; workspacePath: string; kind: string; heartbeatSec?: number }) {
+const withProject = { project: { select: { id: true, name: true } } } as const;
+
+async function assertProject(projectId: string) {
+  if (!(await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } }))) throw badRequest('Project does not exist');
+}
+
+/**
+ * Same (name, workspacePath) always maps to the same worker, so a new chat in the same folder reconnects.
+ * `projectId` pins the session to one project; leaving it out keeps an existing pin, `null` removes it.
+ */
+export async function registerWorker(input: { name: string; workspacePath: string; kind: string; heartbeatSec?: number; projectId?: string | null }) {
+  if (input.projectId) await assertProject(input.projectId);
+  const { projectId, ...rest } = input;
   const worker = await prisma.worker.upsert({
     where: { name_workspacePath: { name: input.name, workspacePath: input.workspacePath } },
-    create: { ...input, heartbeatSec: input.heartbeatSec ?? null, lastSeenAt: new Date() },
-    update: { kind: input.kind, heartbeatSec: input.heartbeatSec ?? null, lastSeenAt: new Date() },
+    create: { ...rest, heartbeatSec: input.heartbeatSec ?? null, projectId: projectId ?? null, lastSeenAt: new Date() },
+    update: { kind: input.kind, heartbeatSec: input.heartbeatSec ?? null, lastSeenAt: new Date(), ...(projectId !== undefined ? { projectId } : {}) },
+    include: withProject,
   });
   const current = await prisma.job.findFirst({
     where: { workerId: worker.id, status: { in: ['RUNNING', 'PAUSED'] } },
@@ -47,8 +62,20 @@ export async function registerWorker(input: { name: string; workspacePath: strin
   return toWorkerDto(worker, current);
 }
 
+/** Pins a session to one project, or frees it (null). Takes effect at its next job pickup. */
+export async function bindWorker(id: string, projectId: string | null) {
+  await getWorkerOrThrow(id);
+  if (projectId) await assertProject(projectId);
+  const worker = await prisma.worker.update({ where: { id }, data: { projectId }, include: withProject });
+  const current = await prisma.job.findFirst({
+    where: { workerId: id, status: { in: ['RUNNING', 'PAUSED'] } },
+    include: { project: { select: { id: true, name: true } } },
+  });
+  return toWorkerDto(worker, current);
+}
+
 export async function listWorkers() {
-  const workers = await prisma.worker.findMany({ orderBy: { lastSeenAt: 'desc' }, take: 50 });
+  const workers = await prisma.worker.findMany({ orderBy: { lastSeenAt: 'desc' }, take: 50, include: withProject });
   const jobs = await prisma.job.findMany({
     where: { workerId: { in: workers.map((w) => w.id) }, status: { in: ['RUNNING', 'PAUSED'] } },
     include: { project: { select: { id: true, name: true } } },

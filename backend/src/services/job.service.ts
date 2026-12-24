@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Job, JobStatus, JobType, Prisma, Project, Worker } from '@prisma/client';
+import type { Job, JobPriority, JobStatus, JobType, Prisma, Project, Worker } from '@prisma/client';
 import { env } from '../config/env';
 import { prisma } from '../lib/prisma';
 import { badRequest, conflict, notFound } from '../lib/errors';
@@ -25,6 +25,7 @@ export function toJobDto(j: JobFull) {
     projectId: j.projectId,
     type: j.type,
     status: j.status,
+    priority: j.priority,
     title: j.title,
     instructions: j.instructions,
     branchName: j.branchName,
@@ -75,7 +76,7 @@ const CREATED_MESSAGE: Record<JobType, string> = {
   BUGFIX: 'Queued a bug fix for the agent',
 };
 
-export async function createJob(projectId: string, input: { type: JobType; title?: string | null; instructions?: string | null }) {
+export async function createJob(projectId: string, input: { type: JobType; title?: string | null; instructions?: string | null; priority?: JobPriority }) {
   const project = await prisma.project.findUnique({ where: { id: projectId }, include: { _count: { select: { documents: true } } } });
   if (!project) throw notFound('Project');
 
@@ -101,7 +102,7 @@ export async function createJob(projectId: string, input: { type: JobType; title
   const branchName = input.type === 'FEATURE' || input.type === 'BUGFIX' ? `${prefix}/${slug(title!)}-${id.slice(0, 6)}` : null;
 
   const job = await prisma.job.create({
-    data: { id, projectId, type: input.type, title, instructions, branchName },
+    data: { id, projectId, type: input.type, title, instructions, branchName, priority: input.priority ?? 'NORMAL' },
     include: jobInclude,
   });
   await logActivity({ projectId, action: 'job.created', message: `${CREATED_MESSAGE[input.type]}${title ? `: ${title}` : ''}`, metadata: { jobId: job.id } });
@@ -157,11 +158,44 @@ export async function requeueJob(id: string) {
   return toJobDto(await getJob(id));
 }
 
+/** Moves a queued job to the front (HIGH) or back to normal order. */
+export async function prioritizeJob(id: string, priority: JobPriority) {
+  const job = await getJob(id);
+  if (job.status !== 'QUEUED') throw conflict('Only a queued job can change its place in the queue.');
+  if (job.priority === priority) return toJobDto(job);
+  const updated = await prisma.job.update({ where: { id }, data: { priority }, include: jobInclude });
+  await logActivity({ projectId: job.projectId, action: 'job.prioritized', message: priority === 'HIGH' ? 'Moved the job to the front of the queue' : 'Put the job back in normal queue order', metadata: { jobId: id } });
+  changed(updated);
+  return toJobDto(updated);
+}
+
+/**
+ * The waiting jobs in the order sessions will pick them up, with the number of sessions that could take each one.
+ * 0 eligible sessions means it waits until a session connects or is freed.
+ */
+export async function getQueue() {
+  const [queued, workers, busy] = await Promise.all([
+    prisma.job.findMany({ where: { status: 'QUEUED' }, orderBy: QUEUE_ORDER, include: jobInclude }),
+    prisma.worker.findMany(),
+    prisma.job.findMany({ where: { status: { in: ['RUNNING', 'PAUSED'] } }, select: { workerId: true } }),
+  ]);
+  const busyIds = new Set(busy.map((j) => j.workerId));
+  const idle = workers.filter((w) => isOnline(w) && !busyIds.has(w.id));
+  return queued.map((j, i) => ({
+    position: i + 1,
+    eligibleSessions: idle.filter((w) => !w.projectId || w.projectId === j.projectId).length,
+    job: toJobDto(j),
+  }));
+}
+
 // ───────── Agent (worker) actions ─────────
+
+/** Queue order: HIGH priority first, then oldest first. */
+const QUEUE_ORDER = [{ priority: 'desc' as const }, { createdAt: 'asc' as const }];
 
 async function tryClaim(workerId: string, projectId?: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await prisma.job.findFirst({ where: { status: 'QUEUED', cancelRequested: false, ...(projectId ? { projectId } : {}) }, orderBy: { createdAt: 'asc' } });
+    const next = await prisma.job.findFirst({ where: { status: 'QUEUED', cancelRequested: false, ...(projectId ? { projectId } : {}) }, orderBy: QUEUE_ORDER });
     if (!next) return null;
     // Conditional update: if another worker claimed it first, count is 0 and we try the next one.
     const now = new Date();
@@ -203,7 +237,9 @@ export async function claimNextJob(workerId: string, timeoutSec: number, signal:
 
   const deadline = Date.now() + timeoutSec * 1000;
   for (;;) {
-    const claimed = await tryClaim(workerId, projectId);
+    // A session pinned to a project only takes that project's jobs. Re-read it every round, so a pin set in the UI applies at once.
+    const pinned = (await getWorkerOrThrow(workerId)).projectId;
+    const claimed = pinned && projectId && pinned !== projectId ? null : await tryClaim(workerId, pinned ?? projectId);
     if (claimed) {
       await logActivity({ projectId: claimed.projectId, actorType: 'AGENT', actorName: worker.name, action: 'job.started', message: `${worker.name} picked up the build`, metadata: { jobId: claimed.id } });
       changed(claimed);

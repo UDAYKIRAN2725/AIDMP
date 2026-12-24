@@ -1,12 +1,13 @@
 import { NavLink } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, FlaskConical, FolderKanban, GitBranch, Inbox, LayoutDashboard, ListTodo, Settings, X } from 'lucide-react';
+import { Bot, FlaskConical, FolderKanban, GitBranch, Inbox, LayoutDashboard, ListTodo, Settings, Workflow, X } from 'lucide-react';
 import { approvalsApi } from '../../api/endpoints';
 import { cn } from '../../lib/format';
 
 const nav = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/inbox', label: 'Inbox', icon: Inbox, badge: true },
+  { to: '/work', label: 'Work queue', icon: Workflow },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/tasks', label: 'Tasks', icon: ListTodo },
   { to: '/agents', label: 'AI Agents', icon: Bot },

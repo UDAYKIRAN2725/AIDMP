@@ -7,7 +7,7 @@ import * as dashboard from '../controllers/dashboard.controller';
 import * as ops from '../controllers/agent-ops.controller';
 import * as jobCtl from '../controllers/job.controller';
 import { workerHeartbeat } from '../middleware/worker-heartbeat';
-import { checkpointQuery, completeJobSchema, createJobSchema, listJobsQuery, nextJobQuery, registerWorkerSchema } from '../validation/job.validation';
+import { bindWorkerSchema, prioritySchema, checkpointQuery, completeJobSchema, createJobSchema, listJobsQuery, nextJobQuery, registerWorkerSchema } from '../validation/job.validation';
 import { requireAgentToken } from '../middleware/agent-auth';
 import { upload } from '../middleware/upload';
 import {
@@ -127,6 +127,9 @@ api.post('/jobs/:id/resume', validate({ params: idParams }), jobCtl.resume);
 api.post('/jobs/:id/cancel', validate({ params: idParams }), jobCtl.cancel);
 api.post('/jobs/:id/requeue', validate({ params: idParams }), jobCtl.requeue);
 api.get('/workers', jobCtl.listWorkers);
+api.patch('/workers/:id', validate({ params: idParams, body: bindWorkerSchema }), jobCtl.bindWorker);
+api.get('/queue', jobCtl.queue);
+api.post('/jobs/:id/priority', validate({ params: idParams, body: prioritySchema }), jobCtl.prioritize);
 api.delete('/workers/:id', validate({ params: idParams }), jobCtl.removeWorker);
 
 api.post('/workers/register', requireAgentToken, validate({ body: registerWorkerSchema }), jobCtl.registerWorker);

@@ -508,6 +508,63 @@ check('context lists recent decisions for a resumed session', ctxD.json?.data?.r
 await callAs(hbW.json.data.id, 'POST', `/jobs/${hbJob.json.data.id}/complete`, { status: 'COMPLETED' });
 await call('DELETE', `/workers/${hbW.json.data.id}`);
 
+console.log('\nParallel sessions: pinning and queue order');
+const pa = (await call('POST', '/projects', { name: `${unique} ParA`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/par-a' })).json.data;
+const pb = (await call('POST', '/projects', { name: `${unique} ParB`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/par-b' })).json.data;
+const jobA = (await call('POST', `/projects/${pa.id}/jobs`, { type: 'ANALYZE_REPO' })).json.data;
+const jobB = (await call('POST', `/projects/${pb.id}/jobs`, { type: 'ANALYZE_REPO' })).json.data;
+
+const q1 = await call('GET', '/queue');
+const mine = (q1.json?.data ?? []).filter((i) => i.job.id === jobA.id || i.job.id === jobB.id);
+check('GET /queue lists waiting jobs in order with positions', q1.status === 200 && mine.length === 2 && mine[0].job.id === jobA.id && mine[0].position < mine[1].position, q1.json);
+check('queue says no session can take them yet', mine.every((i) => typeof i.eligibleSessions === 'number'));
+
+check('priority must be NORMAL or HIGH → 400', (await call('POST', `/jobs/${jobB.id}/priority`, { priority: 'URGENT' })).status === 400);
+const hi = await call('POST', `/jobs/${jobB.id}/priority`, { priority: 'HIGH' });
+check('move a queued job to the front', hi.status === 200 && hi.json.data.priority === 'HIGH', hi.json);
+const q2 = (await call('GET', '/queue')).json.data;
+check('HIGH priority comes before older NORMAL jobs', q2.findIndex((i) => i.job.id === jobB.id) < q2.findIndex((i) => i.job.id === jobA.id), q2.map((i) => [i.position, i.job.priority]));
+
+// A free session takes the HIGH job first.
+const free = (await call('POST', '/workers/register', { name: `${unique} Free`, workspacePath: '/tmp/free' })).json.data;
+const pickFirst = await callAs(free.id, 'GET', `/workers/${free.id}/next?timeoutSec=5&projectId=${pb.id}`);
+check('(project filter) takes the matching job', pickFirst.json?.data?.job?.id === jobB.id);
+check('only a queued job can be reprioritised → 409', (await call('POST', `/jobs/${jobB.id}/priority`, { priority: 'NORMAL' })).status === 409);
+await callAs(free.id, 'POST', `/jobs/${jobB.id}/complete`, { status: 'COMPLETED' });
+
+// A session pinned to a project ignores other projects' jobs, even when asked for anything.
+const pin = (await call('POST', '/workers/register', { name: `${unique} Pinned`, workspacePath: '/tmp/pinned', projectId: pb.id })).json.data;
+check('register pinned to a project', pin.projectId === pb.id && pin.project?.name === `${unique} ParB`, pin);
+check('pin to an unknown project → 400', (await call('POST', '/workers/register', { name: `${unique} Bad`, projectId: '00000000-0000-0000-0000-000000000000' })).status === 400);
+const pinnedNext = await callAs(pin.id, 'GET', `/workers/${pin.id}/next?timeoutSec=1`);
+check('a pinned session does not take another project’s job', pinnedNext.json?.data?.job === null, pinnedNext.json);
+const jobB2 = (await call('POST', `/projects/${pb.id}/jobs`, { type: 'ANALYZE_REPO' })).json.data;
+const pinnedNext2 = await callAs(pin.id, 'GET', `/workers/${pin.id}/next?timeoutSec=5`);
+check('…but takes its own project’s job', pinnedNext2.json?.data?.job?.id === jobB2.id, pinnedNext2.json);
+await callAs(pin.id, 'POST', `/jobs/${jobB2.id}/complete`, { status: 'COMPLETED' });
+check('re-registering without a project keeps the pin', (await call('POST', '/workers/register', { name: `${unique} Pinned`, workspacePath: '/tmp/pinned' })).json?.data?.projectId === pb.id);
+
+// Pinning from the UI.
+const unpinned = await call('PATCH', `/workers/${pin.id}`, { projectId: null });
+check('UI frees a pinned session', unpinned.status === 200 && unpinned.json.data.projectId === null, unpinned.json);
+const repinned = await call('PATCH', `/workers/${pin.id}`, { projectId: pa.id });
+check('UI pins a session to a project', repinned.json?.data?.projectId === pa.id && repinned.json.data.project?.id === pa.id, repinned.json);
+check('pinning to an unknown project → 400', (await call('PATCH', `/workers/${pin.id}`, { projectId: '00000000-0000-0000-0000-000000000000' })).status === 400);
+// A long-poll that is already waiting sees a pin set in the UI.
+await call('PATCH', `/workers/${pin.id}`, { projectId: pb.id });
+const waitingPinned = callAs(pin.id, 'GET', `/workers/${pin.id}/next?timeoutSec=15`);
+await new Promise((r) => setTimeout(r, 600));
+await call('PATCH', `/workers/${pin.id}`, { projectId: pa.id });
+const q3 = (await call('GET', '/queue')).json.data;
+check('queue counts an idle pinned session only for its project', q3.every((i) => i.job.id !== jobA.id || i.eligibleSessions >= 1), q3.map((i) => [i.job.project.name, i.eligibleSessions]));
+const gotA = await waitingPinned;
+check('a waiting long-poll follows a pin changed in the UI', gotA.json?.data?.job?.id === jobA.id, gotA.json);
+await callAs(pin.id, 'POST', `/jobs/${jobA.id}/complete`, { status: 'COMPLETED' });
+await call('DELETE', `/workers/${pin.id}`);
+await call('DELETE', `/workers/${free.id}`);
+await call('DELETE', `/projects/${pa.id}`);
+await call('DELETE', `/projects/${pb.id}`);
+
 console.log('\nCleanup');
 check('DELETE /tasks/:id 204', (await call('DELETE', `/tasks/${t1.json.data.id}`)).status === 204);
 const t2After = await call('GET', `/tasks/${t2.json.data.id}`);

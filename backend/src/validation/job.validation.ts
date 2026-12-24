@@ -11,7 +11,10 @@ export const createJobSchema = z.object({
   title: nullableText(150),
   /** Extra guidance for a build or analysis, or the full description of a feature or bug. */
   instructions: nullableText(5000),
+  priority: z.enum(['NORMAL', 'HIGH']).optional(),
 });
+
+export const prioritySchema = z.object({ priority: z.enum(['NORMAL', 'HIGH']) });
 
 export const listJobsQuery = z.object({ projectId: optionalUuid, status: z.enum(JOB_STATUSES).optional(), limit: limitQuery });
 
@@ -21,7 +24,11 @@ export const registerWorkerSchema = z.object({
   kind: z.string().trim().min(1).max(30).default('kiro-ide'),
   /** How often the session pings AIDMP on its own. Lets AIDMP tell a dead session from a busy one. */
   heartbeatSec: z.coerce.number().int().min(1).max(300).optional(),
+  /** Pin the session to one project. Omit to keep an existing pin, null to remove it. */
+  projectId: z.string().uuid().nullable().optional(),
 });
+
+export const bindWorkerSchema = z.object({ projectId: z.string().uuid().nullable() });
 
 /** Long-poll waits stay under 55 s so one MCP tool call never runs long. */
 export const nextJobQuery = z.object({

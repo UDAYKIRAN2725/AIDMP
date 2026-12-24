@@ -387,6 +387,9 @@ export interface ApprovalRequest {
 
 export const JOB_STATUSES = ['QUEUED', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
+export const JOB_PRIORITIES = ['NORMAL', 'HIGH'] as const;
+export type JobPriority = (typeof JOB_PRIORITIES)[number];
+
 export const JOB_TYPES = ['BUILD_PROJECT', 'ANALYZE_REPO', 'FEATURE', 'BUGFIX'] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
@@ -398,6 +401,9 @@ export interface Worker {
   workspacePath: string;
   lastSeenAt: string;
   online: boolean;
+  /** The project this session is pinned to. It only takes that project's jobs. Null = any project. */
+  projectId: string | null;
+  project: { id: string; name: string } | null;
   currentJob: { id: string; status: JobStatus; type: JobType; project: { id: string; name: string } } | null;
 }
 
@@ -407,6 +413,7 @@ export interface Job {
   projectId: string;
   type: JobType;
   status: JobStatus;
+  priority: JobPriority;
   title: string | null;
   instructions: string | null;
   branchName: string | null;
@@ -426,6 +433,14 @@ export interface Job {
   finishedAt: string | null;
   project: { id: string; name: string };
   worker: { id: string; name: string; workspacePath: string; lastSeenAt: string; online: boolean } | null;
+}
+
+/** A waiting job with its place in line. */
+export interface QueueItem {
+  position: number;
+  /** Idle, online sessions that could take this job. 0 means it waits until one connects or is freed. */
+  eligibleSessions: number;
+  job: Job;
 }
 
 /** Event envelope reserved for the future WebSocket gateway (see backend/src/realtime). */

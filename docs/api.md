@@ -94,13 +94,24 @@ The user starts and controls a build from the UI. An agent session (a **worker**
 | POST | `/jobs/:id/resume` | UI: resume a paused job |
 | POST | `/jobs/:id/cancel` | UI: a queued job, or one whose agent is offline, is cancelled at once. Otherwise the agent is told to stop at its next checkpoint. |
 | POST | `/jobs/:id/requeue` | UI: give a job whose agent went offline back to the queue |
-| GET | `/workers` | Agent sessions with `online` and their current job |
+| POST | `/jobs/:id/priority` | UI: `{ priority: NORMAL or HIGH }` for a **queued** job (409 otherwise). HIGH jobs are picked up before NORMAL ones. |
+| GET | `/queue` | Waiting jobs in pickup order: `[{ position, eligibleSessions, job }]`. `eligibleSessions` counts idle, online sessions that could take the job. |
+| GET | `/workers` | Agent sessions with `online`, their pinned project and their current job |
+| PATCH | `/workers/:id` | UI: `{ projectId }` pins a session to one project, or `null` frees it. Applies to a waiting long-poll too. |
 | DELETE | `/workers/:id` | Remove a session. Refused (409) while it has an active job. |
-| POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind?, heartbeatSec? }`. The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. `heartbeatSec` (1 to 300) is how often the session promises to ping `/heartbeat`. |
+| POST 🔒 | `/workers/register` | `{ name, workspacePath?, kind?, heartbeatSec?, projectId? }`. `projectId` pins the session to one project (omit it to keep an existing pin, `null` removes it). The same name and workspace always map to the same worker, so a new chat in the same folder gets its unfinished job back. `heartbeatSec` (1 to 300) is how often the session promises to ping `/heartbeat`. |
 | POST 🔒 | `/workers/:id/heartbeat` | Keep-alive, sent by the plugin on a timer. 404 means AIDMP no longer knows the session, so the plugin registers again. |
 | GET 🔒 | `/workers/:id/next?timeoutSec=50&projectId=` | Long-poll (max 55 s). Returns `{ job, resumed, settings }`. `job` is `null` when nothing arrived: call again. A returned job is RUNNING and assigned to this worker, and carries `attempt`, `maxAttempts` and `recoveryNote`. `projectId` limits the pickup to one project's jobs. |
 | GET 🔒 | `/jobs/:id/checkpoint?timeoutSec=30` | Returns `{ action: continue, settings, newNotes }`, `{ action: stop, reason }`, or, while the job is paused, `{ action: paused }` after waiting. Resuming wakes a waiting call immediately. `newNotes` are the user's notes written since the last checkpoint (each is delivered once). Notes and settings changes wait while the job is paused. |
 | POST 🔒 | `/jobs/:id/complete` | `{ status: COMPLETED, FAILED or CANCELLED, summary?, prUrl? }`. `prUrl` (http/https) is the pull request an agent opened for a feature or bugfix. |
+
+### Parallel work: several sessions at once
+
+- **Different projects run side by side**, one job per project at a time. Any number of sessions can be connected; each takes the next job it is allowed to.
+- **Queue order:** `HIGH` priority first, then oldest first. `POST /projects/:id/jobs` also accepts `priority`.
+- **Pinning:** a session pinned to a project only ever takes that project's jobs (enforced by AIDMP, not by the agent). Without a pin it takes any project's job, optionally filtered by the `projectId` query parameter of `/workers/:id/next`.
+- **Sessions started by the runner** are named `Runner: <project>`, have `kind: kiro-cli`, and are pinned to their project (see the plugin's README).
+- **Not supported:** two agents working on the same project at the same time. They would edit the same branch and collide.
 
 ### Reliability: lost sessions, recovery and time limits
 

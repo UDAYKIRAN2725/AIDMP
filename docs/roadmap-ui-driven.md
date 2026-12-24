@@ -35,7 +35,8 @@ Decision after Phase 0: which mode becomes the primary one, and which is the fal
 - **Phase 2 (existing projects and features): done.** Project type (new product or existing codebase), repository analysis with an editable project profile, feature and bugfix jobs with their own branch and a pull request link, impact analysis, and an editable plan in the Inbox. AIDMP creates the tasks the user approved.
 - **Phase 3 (UI control): done.** Per-project agent settings (autonomy, retry limit, branch prefixes, base branch, guidelines), notes that steer a running job, retry and skip for tasks, and a live view of progress and activity.
 - **Phase 4 (reliability): done.** Heartbeats from the plugin, automatic recovery of jobs from lost sessions (attempt limit, cleanup, recovery note), run-time limit, retries while AIDMP restarts, and a project filter for sessions.
-- Phase 5 and later are below.
+- **Phase 5 (parallel work): done, with one caveat.** Sessions pinned to a project, queue priority and a Work queue page, and a runner that starts Kiro CLI sessions for queued jobs. The runner is tested against a stand-in for `kiro-cli`, not the real one. Several agents on the same project at once is not supported.
+- Later ideas are below.
 
 ## Later phases
 

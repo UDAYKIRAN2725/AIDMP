@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bug, Check, Copy, ExternalLink, GitBranch, Lightbulb, Pause, Play, PlugZap, RotateCcw, Rocket, ScanSearch, Settings2, Square } from 'lucide-react';
 import type { Job, JobType, ProjectDetail } from '@aidmp/shared';
-import { jobsApi, projectsApi, tasksApi, workersApi } from '../api/endpoints';
+import { jobsApi, projectsApi, queueApi, tasksApi, workersApi } from '../api/endpoints';
 import { AgentSettingsModal } from './AgentSettingsModal';
 import { NotesThread } from './NotesThread';
 import { Badge } from './ui/Badge';
@@ -59,6 +59,8 @@ function jobLabel(j: Job) {
   if (j.status === 'RUNNING' && j.pauseRequested) return 'Pausing…';
   return titleCase(j.status);
 }
+
+const ordinal = (n: number) => (n === 1 ? 'Next' : `#${n}`);
 
 const jobName = (j: Job) => (j.title ? `${TYPE_LABEL[j.type]}: ${j.title}` : TYPE_LABEL[j.type]);
 
@@ -160,6 +162,9 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
 
   const all = jobs.data ?? [];
   const active = all.find((j) => ['QUEUED', 'RUNNING', 'PAUSED'].includes(j.status));
+  // Place in line, only fetched while this project's job is waiting.
+  const queue = useQuery({ queryKey: ['queue'], queryFn: queueApi.get, refetchInterval: 4_000, enabled: active?.status === 'QUEUED' });
+  const queueInfo = queue.data?.find((i) => i.job.id === active?.id);
   const history = all.filter((j) => j !== active).slice(0, 4);
   const online = (workers.data ?? []).filter((w) => w.online);
   const hasSow = project.documents.length > 0;
@@ -249,7 +254,9 @@ export function BuildPanel({ project }: { project: ProjectDetail }) {
               )}
             </div>
             <p className="mt-1 text-xs text-zinc-400">
-              {active.status === 'QUEUED' ? `Queued ${timeAgo(active.createdAt)}. Waiting for a Kiro session.` : `Started ${timeAgo(active.startedAt)} by ${active.worker?.name ?? 'an agent'}`}
+              {active.status === 'QUEUED'
+                ? `Queued ${timeAgo(active.createdAt)}. ${queueInfo ? `${ordinal(queueInfo.position)} in line${queueInfo.eligibleSessions === 0 ? ', and no idle session can take it yet' : ''}.` : 'Waiting for a Kiro session.'}`
+                : `Started ${timeAgo(active.startedAt)} by ${active.worker?.name ?? 'an agent'}`}
             </p>
             {active.status === 'PAUSED' && active.pauseReason === 'TIME_LIMIT' && (
               <p className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-200">

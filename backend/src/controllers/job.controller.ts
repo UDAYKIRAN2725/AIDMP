@@ -67,3 +67,13 @@ export const complete = asyncHandler(async (req, res) => {
 export const heartbeat = asyncHandler(async (req, res) => {
   res.json({ data: await workers.heartbeat(req.params.id) });
 });
+
+export const prioritize = asyncHandler(async (req, res) => {
+  res.json({ data: await jobs.prioritizeJob(req.params.id, req.body.priority) });
+});
+export const queue = asyncHandler(async (_req, res) => {
+  res.json({ data: await jobs.getQueue() });
+});
+export const bindWorker = asyncHandler(async (req, res) => {
+  res.json({ data: await workers.bindWorker(req.params.id, req.body.projectId) });
+});

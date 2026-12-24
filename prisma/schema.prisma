@@ -168,6 +168,7 @@ model Project {
   profile        ProjectProfile?
   settings       ProjectSettings?
   notes          Note[]
+  workers        Worker[]
 
   @@unique([name, ownerId])
   @@index([status])
@@ -406,6 +407,12 @@ enum JobType {
   BUGFIX        // fix a bug on its own branch
 }
 
+/// Queue order: HIGH jobs are picked up before NORMAL ones, then oldest first.
+enum JobPriority {
+  NORMAL
+  HIGH
+}
+
 enum JobStatus {
   QUEUED
   RUNNING
@@ -490,12 +497,16 @@ model Worker {
   workspacePath String   @default("")
   /// How often the agent session promises to ping AIDMP. Null for older plugins that only ping when they call a tool.
   heartbeatSec  Int?
+  /// Pinned project: this session only takes that project's jobs. Null = any project.
+  projectId     String?  @db.Uuid
   lastSeenAt    DateTime @default(now())
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  jobs Job[]
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  jobs    Job[]
 
+  @@index([projectId])
   @@unique([name, workspacePath])
   @@map("workers")
 }
@@ -506,6 +517,7 @@ model Job {
   projectId       String    @db.Uuid
   type            JobType   @default(BUILD_PROJECT)
   status          JobStatus @default(QUEUED)
+  priority        JobPriority @default(NORMAL)
   /// Short title of a feature or bugfix request.
   title           String?
   /// Optional extra guidance, or the full description of a feature / bug.

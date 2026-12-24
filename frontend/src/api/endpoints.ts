@@ -1,4 +1,5 @@
 import type {
+  QueueItem,
   Note,
   ProjectSettings,
   ProjectProfile,
@@ -105,6 +106,11 @@ export const jobsApi = {
   resume: (id: string) => api.post<Job>(`/jobs/${id}/resume`),
   cancel: (id: string) => api.post<Job>(`/jobs/${id}/cancel`),
   requeue: (id: string) => api.post<Job>(`/jobs/${id}/requeue`),
+  prioritize: (id: string, priority: 'NORMAL' | 'HIGH') => api.post<Job>(`/jobs/${id}/priority`, { priority }),
+};
+
+export const queueApi = {
+  get: () => api.get<QueueItem[]>('/queue'),
 };
 
 export interface ProfileInput {
@@ -147,6 +153,8 @@ export const notesApi = {
 export const workersApi = {
   list: () => api.get<Worker[]>('/workers'),
   remove: (id: string) => api.delete(`/workers/${id}`),
+  /** Pin a session to one project (it then only takes that project's jobs), or free it with null. */
+  pin: (id: string, projectId: string | null) => api.patch<Worker>(`/workers/${id}`, { projectId }),
 };
 
 export const approvalsApi = {
