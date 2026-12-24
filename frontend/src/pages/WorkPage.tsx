@@ -148,9 +148,9 @@ export function WorkPage() {
 
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
   return (
-    <div className="card px-4 py-3">
-      <div className="text-xs text-zinc-500">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tabular-nums ${warn ? 'text-amber-300' : 'text-zinc-100'}`}>{value}</div>
+    <div className="card px-4 py-4">
+      <div className="text-xs font-medium text-zinc-400">{label}</div>
+      <div className={`mt-1.5 text-3xl font-semibold tabular-nums tracking-tight ${warn ? 'text-amber-400' : 'text-zinc-100'}`}>{value}</div>
     </div>
   );
 }

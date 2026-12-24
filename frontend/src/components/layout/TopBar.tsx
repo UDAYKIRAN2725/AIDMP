@@ -80,7 +80,7 @@ function GlobalSearch() {
         className="h-8 w-full rounded-md border border-line bg-surface-1 pl-8 pr-3 text-sm text-zinc-200 placeholder:text-zinc-500 focus:border-accent focus:outline-none"
       />
       {open && debounced && (
-        <div className="absolute left-0 right-0 top-10 z-50 max-h-96 overflow-y-auto rounded-md border border-line bg-surface-2 py-1 shadow-2xl">
+        <div className="absolute left-0 right-0 top-10 z-50 max-h-96 overflow-y-auto rounded-xl border border-line bg-surface-1 py-1 shadow-pop">
           {isFetching && !data && <div className="px-3 py-2 text-xs text-zinc-500">Searching…</div>}
           {empty && <div className="px-3 py-2 text-xs text-zinc-500">No results for “{debounced}”</div>}
           {data?.projects.map((p) => (
@@ -124,10 +124,10 @@ function Notifications() {
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} className="relative rounded-md p-2 text-zinc-400 hover:bg-surface-2 hover:text-zinc-200" aria-label="Notifications">
         <Bell className="h-4 w-4" />
-        {count > 0 && <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white">{count}</span>}
+        {count > 0 && <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-semibold text-white">{count}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 top-10 z-50 w-80 rounded-md border border-line bg-surface-2 shadow-2xl">
+        <div className="absolute right-0 top-10 z-50 w-80 rounded-xl border border-line bg-surface-1 shadow-pop">
           <div className="border-b border-line px-3 py-2 text-xs font-semibold text-zinc-300">Notifications</div>
           <div className="max-h-96 overflow-y-auto">
             {count === 0 && <div className="px-3 py-6 text-center text-xs text-zinc-500">You're all caught up</div>}
@@ -165,7 +165,7 @@ function UserMenu() {
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface-0 px-4 sm:px-6">
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white/80 px-4 backdrop-blur sm:px-6">
       <button className="rounded p-1.5 text-zinc-400 hover:bg-surface-2 lg:hidden" onClick={onMenu} aria-label="Open menu">
         <Menu className="h-4 w-4" />
       </button>

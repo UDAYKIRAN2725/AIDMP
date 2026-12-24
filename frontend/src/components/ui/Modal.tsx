@@ -22,12 +22,12 @@ export function Modal({ open, onClose, title, description, children, footer, siz
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-[8vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-forest/40 p-4 backdrop-blur-[2px] pt-[8vh]" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn('w-full rounded-lg border border-line bg-surface-1 shadow-2xl', size === 'lg' ? 'max-w-3xl' : 'max-w-lg')}
+        className={cn('w-full rounded-2xl border border-line bg-surface-1 shadow-pop', size === 'lg' ? 'max-w-3xl' : 'max-w-lg')}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-line px-5 py-4">

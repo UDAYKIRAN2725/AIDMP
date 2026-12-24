@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { ProjectProvider } from './context/ProjectContext';
 import { ToastProvider } from './components/ui/Toast';
+import '@fontsource-variable/inter';
 import './index.css';
 
 const queryClient = new QueryClient({

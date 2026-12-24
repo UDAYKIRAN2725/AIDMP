@@ -44,22 +44,23 @@ export const jobStatusTone: Record<'QUEUED' | 'RUNNING' | 'PAUSED' | 'COMPLETED'
   CANCELLED: 'gray',
 };
 
+// Every tone is a shade of green: leaf, sea, lime, emerald, deep forest, mint.
 export const toneDot: Record<Tone, string> = {
-  gray: 'bg-zinc-500',
-  blue: 'bg-sky-400',
-  violet: 'bg-violet-400',
-  amber: 'bg-amber-400',
-  green: 'bg-emerald-400',
-  red: 'bg-rose-400',
-  cyan: 'bg-cyan-400',
+  gray: 'bg-[#9bb5a7]',
+  blue: 'bg-[#3dbb78]',
+  violet: 'bg-[#1f9d8a]',
+  amber: 'bg-[#a9c23d]',
+  green: 'bg-[#17a05d]',
+  red: 'bg-[#0f5a38]',
+  cyan: 'bg-[#7fd6b0]',
 };
 
 export const toneHex: Record<Tone, string> = {
-  gray: '#71717a',
-  blue: '#38bdf8',
-  violet: '#a78bfa',
-  amber: '#fbbf24',
-  green: '#34d399',
-  red: '#fb7185',
-  cyan: '#22d3ee',
+  gray: '#9bb5a7',
+  blue: '#3dbb78',
+  violet: '#1f9d8a',
+  amber: '#a9c23d',
+  green: '#17a05d',
+  red: '#0f5a38',
+  cyan: '#7fd6b0',
 };

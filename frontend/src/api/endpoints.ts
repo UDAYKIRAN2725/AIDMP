@@ -168,5 +168,5 @@ export const miscApi = {
   search: (q: string) => api.get<SearchResults>('/search', { q }),
   notifications: () => api.get<NotificationItem[]>('/notifications'),
   me: () => api.get<User>('/users/me'),
-  health: () => api.get<{ status: string }>('/health'),
+  health: () => api.get<{ status: string }>('/health').then((r) => r ?? { status: 'ok' }),
 };

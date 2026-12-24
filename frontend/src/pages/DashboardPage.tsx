@@ -11,10 +11,10 @@ import { formatDuration, shortSha, timeAgo, titleCase } from '../lib/format';
 import { agentStatusTone, projectStatusTone, severityTone, taskStatusTone, toneHex } from '../lib/status';
 
 const tooltipStyle = {
-  contentStyle: { background: '#171b24', border: '1px solid #2f3646', borderRadius: 6, fontSize: 12 },
-  labelStyle: { color: '#e4e4e7' },
-  itemStyle: { color: '#a1a1aa' },
-  cursor: { fill: 'rgba(255,255,255,0.03)' },
+  contentStyle: { background: '#ffffff', border: '1px solid #d3e6da', borderRadius: 10, fontSize: 12, boxShadow: '0 8px 24px -12px rgba(14,70,50,0.3)' },
+  labelStyle: { color: '#14523b', fontWeight: 600 },
+  itemStyle: { color: '#43705a' },
+  cursor: { fill: 'rgba(18,128,74,0.06)' },
 };
 
 export function DashboardPage() {
@@ -59,10 +59,10 @@ export function DashboardPage() {
           ) : (
             <ResponsiveContainer width="100%" height={Math.max(180, data.projectProgress.length * 36)}>
               <BarChart data={data.projectProgress} layout="vertical" margin={{ left: 8, right: 24 }}>
-                <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} stroke="#52525b" fontSize={11} tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="name" width={170} stroke="#a1a1aa" fontSize={12} tickLine={false} axisLine={false} />
+                <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} stroke="#7e9f8d" fontSize={11} tickLine={false} axisLine={false} />
+                <YAxis type="category" dataKey="name" width={170} stroke="#2f6a52" fontSize={12} tickLine={false} axisLine={false} />
                 <Tooltip {...tooltipStyle} formatter={(v: number, _n, p) => [`${v}% (${p.payload.done}/${p.payload.total} tasks)`, 'Progress']} />
-                <Bar dataKey="progress" radius={[0, 4, 4, 0]} barSize={14}>
+                <Bar dataKey="progress" radius={[0, 6, 6, 0]} barSize={14} isAnimationActive={false}>
                   {data.projectProgress.map((p) => (
                     <Cell key={p.id} fill={toneHex[projectStatusTone[p.status]]} />
                   ))}
@@ -79,7 +79,7 @@ export function DashboardPage() {
             <>
               <ResponsiveContainer width="100%" height={170}>
                 <PieChart>
-                  <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={72} paddingAngle={2} stroke="none">
+                  <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={48} outerRadius={72} paddingAngle={2} stroke="none" isAnimationActive={false}>
                     {pieData.map((d) => (
                       <Cell key={d.name} fill={d.color} />
                     ))}

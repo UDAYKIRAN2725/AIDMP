@@ -145,7 +145,7 @@ export function TaskFormModal({ open, onClose, task, defaultProjectId, defaultSt
               {form.projectId && candidates.length === 0 && <div className="px-3 py-2 text-xs text-zinc-500">No other tasks in this project</div>}
               {candidates.map((t) => (
                 <label key={t.id} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs hover:bg-surface-2">
-                  <input type="checkbox" checked={form.dependsOnIds.includes(t.id)} onChange={() => toggleDep(t.id)} className="accent-[#6e7bff]" />
+                  <input type="checkbox" checked={form.dependsOnIds.includes(t.id)} onChange={() => toggleDep(t.id)} className="accent-accent" />
                   <span className="font-mono text-zinc-500">#{t.number}</span>
                   <span className="truncate text-zinc-300">{t.title}</span>
                   <span className="ml-auto text-2xs text-zinc-500">{titleCase(t.status)}</span>

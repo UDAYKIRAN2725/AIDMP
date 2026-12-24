@@ -199,7 +199,7 @@ function KanbanBoard({
               const t = tasks.find((x) => x.id === id);
               if (t) onMove(t, status);
             }}
-            className={cn('flex w-72 flex-col rounded-lg border bg-surface-1/60', dragOver === status ? 'border-accent/60 bg-accent-muted' : 'border-line')}
+            className={cn('flex w-72 flex-col rounded-xl border bg-surface-2/60', dragOver === status ? 'border-accent/60 bg-accent-muted' : 'border-line')}
           >
             <div className="flex items-center justify-between px-3 py-2.5">
               <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
@@ -221,7 +221,7 @@ function KanbanBoard({
                     e.dataTransfer.effectAllowed = 'move';
                   }}
                   onClick={() => onOpen(t)}
-                  className="cursor-grab rounded-md border border-line bg-surface-2 p-3 text-left transition-colors hover:border-line-strong active:cursor-grabbing"
+                  className="cursor-grab rounded-lg border border-line bg-surface-1 p-3 text-left shadow-card transition-colors hover:border-line-strong active:cursor-grabbing"
                 >
                   <div className="flex items-center justify-between text-2xs text-zinc-500">
                     <span className="font-mono">#{t.number}</span>

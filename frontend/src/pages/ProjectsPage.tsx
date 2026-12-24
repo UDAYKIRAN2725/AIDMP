@@ -102,7 +102,7 @@ function ProjectCard({ project: p }: { project: Project }) {
   return (
     <Link to={`/projects/${p.id}`} className="card group flex flex-col p-4 transition-colors hover:border-line-strong hover:bg-surface-2">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="font-medium text-zinc-100 group-hover:text-white">{p.name}</h3>
+        <h3 className="font-medium text-zinc-100 group-hover:text-accent">{p.name}</h3>
         <div className="flex shrink-0 items-center gap-1.5">
           {p.kind === 'EXISTING' && <Badge tone="cyan">Existing</Badge>}
           <StatusBadge value={p.status} tones={projectStatusTone} />

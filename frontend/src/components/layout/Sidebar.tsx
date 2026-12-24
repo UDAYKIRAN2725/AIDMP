@@ -26,26 +26,32 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
   return (
     <>
-      {open && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={onClose} />}
+      {open && <div className="fixed inset-0 z-30 bg-forest/40 backdrop-blur-[2px] lg:hidden" onClick={onClose} />}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-56 flex-col border-r border-line bg-surface-1 transition-transform lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-gradient-to-b from-forest to-forest-deep transition-transform lg:static lg:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex h-14 items-center justify-between border-b border-line px-4">
-          <div className="flex items-center gap-2">
-            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-accent text-[11px] font-bold text-white">A</div>
+        <div className="flex h-16 items-center justify-between px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-forest-bright to-emerald-600 shadow-lg shadow-black/0 ring-1 ring-white/20">
+              <svg viewBox="0 0 24 24" className="h-5 w-5 text-white" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M6 18 12 6l6 12" />
+                <path d="M8.6 13.5h6.8" />
+              </svg>
+            </div>
             <div className="leading-tight">
-              <div className="text-sm font-semibold text-zinc-100">AIDMP</div>
-              <div className="text-2xs text-zinc-500">AI Dev Management</div>
+              <div className="text-[15px] font-semibold tracking-tight text-white">AIDMP</div>
+              <div className="text-2xs text-forest-muted">AI Dev Management</div>
             </div>
           </div>
-          <button className="text-zinc-500 lg:hidden" onClick={onClose} aria-label="Close menu">
+          <button className="text-forest-muted hover:text-white lg:hidden" onClick={onClose} aria-label="Close menu">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <nav className="flex-1 space-y-0.5 p-2">
+
+        <nav className="flex-1 space-y-1 px-3 py-3">
           {nav.map(({ to, label, icon: Icon, end, badge }) => (
             <NavLink
               key={to}
@@ -54,18 +60,26 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
               onClick={onClose}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
-                  isActive ? 'bg-surface-3 font-medium text-zinc-100' : 'text-zinc-400 hover:bg-surface-2 hover:text-zinc-200',
+                  'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                  isActive ? 'bg-white/12 font-medium text-white' : 'text-forest-text hover:bg-white/8 hover:text-white',
                 )
               }
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="flex-1">{label}</span>
-              {badge && pendingCount > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 text-2xs font-semibold text-amber-300">{pendingCount}</span>}
+              {({ isActive }) => (
+                <>
+                  {isActive && <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-forest-bright" />}
+                  <Icon className={cn('h-4 w-4 shrink-0', isActive ? 'text-forest-bright' : 'text-forest-muted group-hover:text-forest-text')} />
+                  <span className="flex-1">{label}</span>
+                  {badge && pendingCount > 0 && <span className="rounded-full bg-forest-bright px-1.5 text-2xs font-semibold text-forest">{pendingCount}</span>}
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-line p-3 text-2xs text-zinc-600">Agents connect via the AIDMP MCP server</div>
+
+        <div className="mx-3 mb-4 rounded-xl bg-white/8 p-3 text-2xs leading-relaxed text-forest-muted ring-1 ring-white/10">
+          <span className="font-medium text-forest-text">Agents connect through Kiro.</span> Start work from a project, steer it here.
+        </div>
       </aside>
     </>
   );

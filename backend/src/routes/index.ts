@@ -47,7 +47,11 @@ import {
 export const api = Router();
 api.use(workerHeartbeat);
 
-api.get('/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+// status stays at the top level for Docker and the plugin; data matches every other endpoint so the UI client can read it.
+api.get('/health', (_req, res) => {
+  const body = { status: 'ok', time: new Date().toISOString() };
+  res.json({ ...body, data: body });
+});
 
 // Dashboard & misc
 api.get('/dashboard/stats', validate({ query: projectScopedQuery }), dashboard.stats);

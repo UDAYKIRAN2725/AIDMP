@@ -4,10 +4,10 @@ import { cn } from '../../lib/format';
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-100">{title}</h1>
-        {description && <p className="mt-1 text-sm text-zinc-500">{description}</p>}
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-sm text-zinc-400">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
@@ -18,8 +18,8 @@ export function Card({ title, action, children, className, bodyClassName }: { ti
   return (
     <section className={cn('card', className)}>
       {title && (
-        <header className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">{title}</h2>
+        <header className="flex items-center justify-between rounded-t-xl border-b border-line bg-gradient-to-r from-surface-2/70 to-transparent px-4 py-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-zinc-300">{title}</h2>
           {action}
         </header>
       )}
@@ -30,13 +30,15 @@ export function Card({ title, action, children, className, bodyClassName }: { ti
 
 export function StatCard({ label, value, hint, icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode; tone?: string }) {
   return (
-    <div className="card px-4 py-3.5">
-      <div className="flex items-center justify-between text-xs text-zinc-500">
-        <span>{label}</span>
-        {icon && <span className={cn('text-zinc-500', tone)}>{icon}</span>}
+    <div className="card px-4 py-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-zinc-400">{label}</div>
+          <div className="mt-1.5 text-3xl font-semibold tabular-nums tracking-tight text-zinc-100">{value}</div>
+        </div>
+        {icon && <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-muted text-accent', tone)}>{icon}</span>}
       </div>
-      <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-zinc-100">{value}</div>
-      {hint && <div className="mt-1 text-2xs text-zinc-500">{hint}</div>}
+      {hint && <div className="mt-2 text-2xs text-zinc-400">{hint}</div>}
     </div>
   );
 }
@@ -74,9 +76,9 @@ export function EmptyState({ title, description, action }: { title: string; desc
   );
 }
 
-export function ProgressBar({ value, className, tone = 'bg-accent' }: { value: number; className?: string; tone?: string }) {
+export function ProgressBar({ value, className, tone = 'bg-gradient-to-r from-forest-bright to-accent' }: { value: number; className?: string; tone?: string }) {
   return (
-    <div className={cn('h-1.5 w-full overflow-hidden rounded-full bg-surface-3', className)}>
+    <div className={cn('h-2 w-full overflow-hidden rounded-full bg-surface-3', className)}>
       <div className={cn('h-full rounded-full', tone)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
@@ -102,14 +104,14 @@ export function Select({ value, onChange, children, className, ...rest }: React.
 
 export function Tabs<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex rounded-md border border-line bg-surface-1 p-0.5">
+    <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
           onClick={() => onChange(o.value)}
           className={cn(
             'flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors',
-            value === o.value ? 'bg-surface-3 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
+            value === o.value ? 'bg-white text-zinc-100 shadow-sm' : 'text-zinc-400 hover:text-zinc-200',
           )}
         >
           {o.label}

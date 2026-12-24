@@ -33,7 +33,7 @@ export function SettingsPage() {
         <Card title="System">
           <dl className="space-y-3 text-sm">
             <Row label="API">{isError ? <Badge tone="red" dot>Unreachable</Badge> : health ? <Badge tone="green" dot>Healthy</Badge> : '…'}</Row>
-            <Row label="Theme">Dark</Row>
+            <Row label="Theme">Green &amp; white</Row>
             <Row label="Agent mode"><Badge tone="amber">Mock</Badge></Row>
           </dl>
         </Card>
